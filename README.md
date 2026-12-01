@@ -35,8 +35,8 @@ Pro spuštění aplikace stačí publishable klíč. Správcovský klíč použ�
 ## Co pokrývají data
 
 - Jízdní řády tvoří celý dostupný výběr tramvají, autobusů, trolejbusů a metra ve zdroji PID, včetně regionálních spojů a jiných dopravců, které lze vyhledat názvem dopravce. Výběr data respektuje provozní kalendář, přidané a zrušené spoje. Časy označené např. `25:10` patří k následujícímu kalendářnímu dni v rámci zvoleného provozního dne.
-- Detail vybere hlavní trasu podle četnosti spojů v daný den. Pokud jezdí mezi stejnými konečnými i opačným směrem, lze směr přepnout. Rozsah dat určuje stažený archiv. Změny aplikace zachytí po publikaci do jízdních řádů PID. Rozhraní zobrazuje plánovaný provoz. Interaktivní mapa trasy používá podklad [OpenStreetMap](https://www.openstreetmap.org/copyright) a vyžaduje připojení k internetu.
-- Kolejové tratě jsou vykreslené z veřejných mapových vrstev tramvajových tratí a metra. Pro ověření a doplnění úplné služební sítě včetně neveřejných kolejí, výhybek a vozoven je potřeba autorizovaný podklad DPP.
+- Detail vybere hlavní trasu podle četnosti spojů v daný den. Pokud jezdí mezi stejnými konečnými i opačným směrem, lze směr přepnout. Rozsah dat určuje stažený archiv a výběr data je omezený jeho platností. Po otevření se používá aktuální kalendářní den v časovém pásmu Europe/Prague. Zdroj jízdních řádů je [PID (ROPID a IDSK), CC BY](https://pid.cz/o-systemu/opendata/). iDriver z dat vybírá hlavní trasu podle četnosti spojů. Změny aplikace zachytí po publikaci do jízdních řádů PID. Rozhraní zobrazuje plánovaný provoz. Interaktivní mapa trasy používá podklad [OpenStreetMap](https://www.openstreetmap.org/copyright) a vyžaduje připojení k internetu.
+- Kolejové tratě vycházejí z [OpenStreetMap](https://www.openstreetmap.org/copyright), licence ODbL. Úpravy výřezu a doplňující zdroje jsou popsané v `rail-data/README.md`. Pro ověření a doplnění úplné služební sítě včetně neveřejných kolejí, výhybek a vozoven je potřeba autorizovaný podklad DPP.
 
 Jízdní řády © PID / ROPID a IDSK. [Otevřená data PID](https://pid.cz/o-systemu/opendata/)
 

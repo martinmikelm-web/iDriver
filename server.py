@@ -452,14 +452,18 @@ def application(environ, start):
             if path == '/api/patterns':
                 require('lines.detail')
             params = parse_qs(environ.get('QUERY_STRING', ''))
-            day = date.fromisoformat(params.get('date', [''])[0])
-            if 'lines.date' not in grants and day != datetime.now(ZoneInfo('Europe/Prague')).date():
+            today = datetime.now(ZoneInfo('Europe/Prague')).date()
+            day = date.fromisoformat(params.get('date', [today.isoformat()])[0])
+            if 'lines.date' not in grants and day != today:
                 raise PermissionError
             route_id = params.get('route', [''])[0] if path == '/api/patterns' else None
             if route_id == '':
                 raise ValueError('Vyberte linku.')
             if not transit.DATABASE.is_file():
-                return send('503 Service Unavailable', {'error': 'Jízdní řády ještě nejsou načtené. Podrobnosti jsou v README.'})
+                return send('503 Service Unavailable', {
+                    'code': 'feed_loading',
+                    'error': 'Jízdní řády PID se připravují. Seznam se automaticky zkusí načíst znovu.',
+                })
             data = transit.lookup(day, route_id)
             return send('200 OK', restricted_patterns(data, grants) if route_id else data)
         if method == 'GET' and path == '/api/rail-vector':

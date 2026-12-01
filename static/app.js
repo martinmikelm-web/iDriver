@@ -2,12 +2,19 @@
 const byId = id => document.getElementById(id);
 const modes = {tram: 'Tramvaj', metro: 'Metro', bus: 'Autobus / trolejbus'};
 const normalize = value => value.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
-const formatDate = value => value && [value.slice(6), value.slice(4, 6), value.slice(0, 4)].join('.');
+const formatDate = value => [value.slice(6), value.slice(4, 6), value.slice(0, 4)].join('.');
+const calendarDate = value => /^\d{8}$/.test(value) ? value.replace(/^(....)(..)(..)$/, '$1-$2-$3') : '';
+if ('scrollRestoration' in history) history.scrollRestoration = 'manual';
+function scrollToTop() {
+  window.scrollTo({top: 0, left: 0, behavior: 'instant'});
+}
+window.addEventListener('pageshow', () => requestAnimationFrame(scrollToTop));
 const dateInput = byId('date');
 function pragueToday() {
   return new Intl.DateTimeFormat('sv-SE', {timeZone: 'Europe/Prague'}).format(new Date());
 }
-dateInput.value = pragueToday();
+let currentDay = pragueToday(), dateFollowsToday = true, feedRetry;
+dateInput.value = currentDay;
 let routes = [], directions = [], selected = null, listRequest = 0, detailRequest = 0;
 let routeMap, routeOverlay, routeBounds, sessionProfile;
 let selectedMode = '', routeStopMarkers = [];
@@ -39,12 +46,13 @@ async function api(path, options) {
   const data = await response.json();
   if (!response.ok) {
     if (response.status === 401 && path !== 'login' && sessionProfile) showLogin(data.error);
-    throw Object.assign(new Error(data.error), {status: response.status});
+    throw Object.assign(new Error(data.error), {status: response.status, code: data.code});
   }
   return data;
 }
 function showLogin(message = '') {
   listRequest++;
+  clearTimeout(feedRetry);
   detailRequest++;
   byId('session-loading').hidden = true;
   byId('dashboard').hidden = true;
@@ -76,7 +84,11 @@ function showDashboard(profile) {
   sessionProfile = profile;
   grants = new Set(profile.permissions);
   applyPermissions();
-  dateInput.value = pragueToday();
+  currentDay = pragueToday();
+  dateFollowsToday = true;
+  dateInput.min = dateInput.max = '';
+  dateInput.value = currentDay;
+  byId('coverage').textContent = '';
   byId('search').value = '';
   selected = null;
   selectedMode = '';
@@ -90,6 +102,7 @@ function showDashboard(profile) {
   byId('dashboard').removeAttribute('inert');
   if (can('presence.self')) startPresence();
   showView();
+  scrollToTop();
 }
 function renderSignedIn(profile) {
   byId('signed-in-name').textContent = profile.name || profile.identifier || 'Přihlášený uživatel';
@@ -172,10 +185,13 @@ function showView() {
   if (activeView === 'opravneni') permissionRequest++;
   activeView = view;
   displayView(view);
+  scrollToTop();
   if (view === 'linky') {
     if (!linesLoaded) {
       linesLoaded = true;
       loadRoutes();
+    } else {
+      syncServiceDay();
     }
     if (!routeMap) showRouteMap();
     routeMap?.invalidateSize();
@@ -530,12 +546,12 @@ function resetDetail(route, message) {
   routeOverlay?.clearLayers();
 }
 async function loadRoutes() {
+  clearTimeout(feedRetry);
   const id = ++listRequest;
   if (!can('lines.date')) dateInput.value = pragueToday();
   const previouslySelected = selected;
   routes = [];
   selected = null;
-  byId('coverage').textContent = '';
   const list = byId('routes');
   list.setAttribute('aria-busy', 'true');
   renderRoutes();
@@ -551,13 +567,22 @@ async function loadRoutes() {
     const data = await api('routes?' + new URLSearchParams({date: dateInput.value}));
     if (id !== listRequest) return;
     routes = data.routes;
-    if (data.coverage.every(Boolean)) byId('coverage').textContent =
-      'Rozsah dat ' + data.coverage.map(formatDate).join('–');
+    const [start, end] = data.coverage;
+    dateInput.min = calendarDate(start);
+    dateInput.max = calendarDate(end);
+    byId('coverage').textContent = start && end
+      ? 'Platnost dat ' + [start, end].map(formatDate).join('–') : '';
     renderRoutes();
+    if (data.outside_coverage) {
+      byId('status').textContent = 'Pro zvolené datum zatím nemáme platná data PID.';
+      if (dateFollowsToday) feedRetry = setTimeout(loadRoutes, 60000);
+    }
     const matching = routes.find(route => route.id === previouslySelected);
     if (matching) loadDetails(matching);
   } catch (error) {
-    if (id === listRequest) byId('status').textContent = error.message;
+    if (id !== listRequest) return;
+    byId('status').textContent = error.message;
+    if (error.code === 'feed_loading') feedRetry = setTimeout(loadRoutes, 15000);
   } finally {
     if (id === listRequest) list.setAttribute('aria-busy', 'false');
   }
@@ -597,7 +622,12 @@ function renderRoutes() {
     button.append(number, description);
     button.dataset.route = route.id;
     button.disabled = !can('lines.detail');
-    button.addEventListener('click', () => loadDetails(route));
+    button.addEventListener('click', () => {
+      loadDetails(route);
+      if (matchMedia('(max-width: 780px)').matches) {
+        byId('line-detail').scrollIntoView({block: 'start'});
+      }
+    });
     item.append(button);
     return item;
   }));
@@ -761,7 +791,7 @@ function addPragueBasemap(map, zoom, className = '') {
     maxZoom: 19,
     className,
     referrerPolicy: 'strict-origin-when-cross-origin',
-    attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>',
+    attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">přispěvatelé OpenStreetMap</a>',
   }).addTo(map);
 }
 
@@ -1380,11 +1410,24 @@ for (const button of lineModeButtons) {
 }
 byId('line-fit').addEventListener('click', fitLineRoute);
 byId('line-today').addEventListener('click', () => {
-  if (dateInput.value === pragueToday()) return;
-  dateInput.value = pragueToday();
+  dateFollowsToday = true;
+  dateInput.value = currentDay = pragueToday();
   loadRoutes();
 });
-dateInput.addEventListener('change', loadRoutes);
+dateInput.addEventListener('change', () => {
+  dateFollowsToday = dateInput.value === pragueToday();
+  loadRoutes();
+});
+function syncServiceDay() {
+  const today = pragueToday();
+  if (activeView !== 'linky' || !dateFollowsToday || today === currentDay) return;
+  currentDay = dateInput.value = today;
+  loadRoutes();
+}
+setInterval(syncServiceDay, 30000);
+document.addEventListener('visibilitychange', () => {
+  if (!document.hidden) syncServiceDay();
+});
 async function restoreSession() {
   const status = byId('session-status');
   const spinner = byId('session-spinner');

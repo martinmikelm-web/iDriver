@@ -83,7 +83,6 @@ def active_services(db, day):
 def lookup(day, route_id=None):
     with closing(sqlite3.connect(DATABASE.resolve().as_uri() + '?mode=ro', uri=True)) as db:
         db.row_factory = sqlite3.Row
-        active_services(db, day)
         limits = db.execute('''
             SELECT min(first_day), max(last_day) FROM (
                 SELECT min(start_date) first_day, max(end_date) last_day FROM calendar
@@ -93,6 +92,13 @@ def lookup(day, route_id=None):
         published = db.execute('SELECT feed_start_date, feed_end_date FROM feed_info LIMIT 1').fetchone()
         if published and all(published):
             limits = published
+        key = day.strftime('%Y%m%d')
+        first, last = limits
+        if (first and key < first) or (last and key > last):
+            if route_id is None:
+                return {'routes': [], 'coverage': list(limits), 'outside_coverage': True}
+            return {'patterns': []}
+        active_services(db, day)
         if route_id is None:
             rows = db.execute('''
                 SELECT DISTINCT r.route_id id, r.route_short_name number, r.route_long_name name,

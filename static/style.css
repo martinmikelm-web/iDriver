@@ -317,3 +317,53 @@ body:is(.is-signed-in,.is-restoring) > main{padding-block:clamp(16px,3vw,34px)}
 .permission-table input[type="checkbox"] { width: 1.15rem; height: 1.15rem; accent-color: #b6ef78; vertical-align: middle; }
 .permission-table input[type="checkbox"]:enabled { cursor: pointer; }
 .account-role-controls { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem; }
+
+.line-data-info{display:grid;gap:3px}
+.data-credit{color:var(--muted);font-size:.77rem;line-height:1.45;margin:8px 0 0}
+.line-data-info .data-credit{margin:0}
+.data-credit a{text-underline-offset:2px}
+@media(max-width:780px){
+  #line-detail{scroll-margin-top:12px}
+  body:is(.is-signed-in,.is-restoring)>header{position:static;min-height:0}
+}
+@media(max-width:560px){
+  :root{scrollbar-gutter:auto}
+  header,main,footer{width:calc(100% - 24px)}
+  header,footer{gap:8px}
+  header{padding-block:10px}
+  .brand{gap:6px;font-size:1.06rem}
+  .brand img{width:32px;height:32px}
+  .brand small{font-size:.66rem}
+  .header-tools,.header-actions{gap:5px}
+  .signed-in{font-size:.78rem}
+  .signed-in-roles{gap:3px}
+  .role-badge,.presence-badge{font-size:.66rem;padding:2px 6px}
+  #dashboard{gap:12px}
+  .sidebar{gap:4px;padding:5px;margin:0;border-radius:12px}
+  .sidebar a{display:grid;place-items:center;min-height:40px;padding:5px 4px;font-size:.81rem}
+  .heading,.lines-heading{margin-bottom:10px}
+  .heading h1,.lines-heading h1{font-size:clamp(1.65rem,7vw,2.1rem);margin-bottom:0}
+  .lines-heading{gap:5px}
+  .lines-toolbar,.line-results,.line-detail,.detail{padding:9px;border-radius:13px}
+  .lines-toolbar,.lines-workspace{gap:8px;margin-bottom:8px}
+  .lines-toolbar input,.line-date-controls button{min-height:40px}
+  .lines-toolbar input{font-size:16px;padding:6px 8px}
+  .line-modes button{min-height:35px;padding-inline:5px}
+  .line-results .routes{height:clamp(140px,30dvh,230px)}
+  .line-results .route{padding:6px;min-height:44px}
+  .line-detail-heading{gap:6px}
+  #map{height:clamp(220px,43dvh,320px)}
+  #rail-map{height:clamp(240px,55dvh,410px)}
+  .rail-legend{gap:6px 10px}
+  .rail-legend li,.rail-filters label{font-size:.76rem}
+  .line-journey{gap:7px;margin-top:8px}
+  .line-journey-panel{padding:8px}
+  .stops,.line-departure-times{max-height:185px}
+  .login{margin:0 auto;border-radius:15px}
+  .intro,#login-form{padding:16px}
+  .intro h1{font-size:clamp(1.65rem,8vw,2.15rem)}
+  .intro p:not(.eyebrow){font-size:.86rem}
+  .intro .motif{display:none}
+  #login-form input,#account-editor input,#account-editor select{font-size:16px}
+  footer{flex-wrap:wrap;font-size:.74rem}
+}

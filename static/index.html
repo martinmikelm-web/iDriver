@@ -65,7 +65,10 @@
     <section id="view-linky" class="dashboard-content" aria-labelledby="lines-title">
       <div class="lines-heading">
         <h1 id="lines-title">Linky a trasy</h1>
-        <p id="coverage" class="muted"></p>
+        <div class="line-data-info">
+          <p id="coverage" class="muted"></p>
+          <p class="data-credit">Zdroj jízdních řádů <a href="https://pid.cz/o-systemu/opendata/">Otevřená data PID (ROPID a IDSK)</a> · CC BY</p>
+        </div>
       </div>
       <div class="card lines-toolbar" aria-label="Vyhledávání linek">
         <label class="line-search-field" data-permission="lines.search" for="search">Vyhledat linku
@@ -74,7 +77,7 @@
         <div class="line-date-field" data-permission="lines.date|lines.today">
           <label for="date" data-permission="lines.date">Datum provozu</label>
           <div class="line-date-controls">
-            <input id="date" data-permission="lines.date" type="date" required>
+            <input id="date" aria-describedby="coverage" data-permission="lines.date" type="date" required>
             <button id="line-today" data-permission="lines.today" class="secondary" type="button">Dnes</button>
           </div>
         </div>
@@ -132,6 +135,7 @@
               <ul id="times" class="line-departure-times" aria-label="Plánované časy odjezdů"></ul>
             </section>
           </div>
+          <p class="data-credit">Zastávky, plánované trasy a odjezdy vycházejí z dat <a href="https://pid.cz/o-systemu/opendata/">Otevřená data PID (ROPID a IDSK)</a>. iDriver vybírá hlavní trasu podle četnosti spojů.</p>
         </section>
       </div>
     </section>
@@ -161,6 +165,7 @@
         </fieldset>
         <div id="rail-map" tabindex="0" role="region" aria-label="Mapa kolejových tratí a značek v Praze"></div>
         <p id="rail-zoom-note" class="muted rail-note">Pro zobrazení výhybek a čoček mapu přibližte.</p>
+        <p class="data-credit">Mapový podklad, koleje a převzaté značky <a href="https://www.openstreetmap.org/copyright">© přispěvatelé OpenStreetMap</a> · ODbL. Koleje a značky jsou výřezem pro Prahu. Doplňující údaje o výhybkách pocházejí ze <a href="https://www.prazsketramvaje.cz/">seznamů Pražské tramvaje</a>. Ruční úpravy pocházejí od uživatelů iDriveru.</p>
         <p class="muted rail-note">Detail značky uvádí zdroj. Pro provoz platí aktuální návěsti a pokyny DPP. <a id="rail-speed-source" href="https://www.dpp.cz/cs/data/zadost-o-povinne-poskytovane-informace-dle-zakona-c-106-1999-sb/2025/provozni%20predpis%20D%201_2.pdf#page=25">Předpis DPP D 1/2</a></p>
         <p id="rail-status" class="status" role="status"></p>
         <p id="rail-overlay-status" class="status" role="status"></p>
@@ -288,6 +293,6 @@
     <section id="view-no-access" class="card detail" hidden><h1>Žádné dostupné funkce</h1><p class="muted">Přístup k funkcím vám nastaví správce.</p></section>
   </section>
 </main>
-<footer><span>iDriver</span><span><a href="https://pid.cz/o-systemu/opendata/">Jízdní řády © PID / ROPID a IDSK</a> · <a href="https://geoportalpraha.cz/data-a-sluzby/otevrena-data">Datový podklad © IPR Praha</a></span></footer>
+<footer><span>iDriver</span><span><a href="https://pid.cz/o-systemu/opendata/">Jízdní řády © PID / ROPID a IDSK</a> · <a href="https://www.openstreetmap.org/copyright">© přispěvatelé OpenStreetMap</a></span></footer>
 </body>
 </html>
