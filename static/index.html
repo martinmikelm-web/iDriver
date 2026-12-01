@@ -1,0 +1,293 @@
+<!doctype html>
+<html lang="cs">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>iDriver · Praha</title>
+<link rel="icon" href="/logo.svg">
+<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css"
+      integrity="sha256-p4NxAoJBhIIN+hmNHrzRCf9tD/miZyoHS5obTRR9BMY=" crossorigin="anonymous">
+<link rel="stylesheet" href="/style.css">
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"
+        integrity="sha256-20nQCchB9co0qIjJZRGuk2/Z9VM+kNiyxNV1lvTlZBo=" crossorigin="anonymous" defer></script>
+<script src="/app.js" defer></script>
+</head>
+<body class="is-restoring">
+<header>
+  <div class="brand"><img src="/logo.svg" alt="" width="42" height="42"><span>iDriver<small>Praha</small></span></div>
+  <div id="signed-in" class="header-tools" hidden>
+    <div class="signed-in" aria-label="Přihlášený uživatel">
+      <strong id="signed-in-name"></strong>
+      <div class="signed-in-roles">
+        <span id="employee-badge" class="role-badge" hidden>Zaměstnanec</span>
+        <span id="admin-badge" class="role-badge" hidden>Správce</span>
+        <span id="public-role" class="role-badge" hidden>Uživatel</span>
+        <span id="own-presence" data-permission="presence.self" class="presence-badge" data-status="unknown">Stav nedostupný</span>
+      </div>
+    </div>
+    <div class="header-actions">
+      <button id="fullscreen" data-permission="app.fullscreen" class="secondary" type="button" hidden>Celá obrazovka</button>
+      <button id="logout" data-permission="auth.logout" type="button">Odhlásit se</button>
+    </div>
+    <p id="header-status" class="status" role="status"></p>
+  </div>
+  <div id="session-loading" class="session-loading" aria-label="Načítání aplikace">
+    <span id="session-spinner" class="session-spinner" aria-hidden="true"></span>
+    <p id="session-status" role="status">Ověřuji přihlášení…</p>
+    <button id="session-retry" data-permission="auth.retry" class="secondary" type="button" hidden>Zkusit znovu</button>
+  </div>
+</header>
+<main>
+  <section id="login" class="login card" aria-labelledby="login-title" hidden>
+    <div class="intro">
+      <p class="eyebrow">TRAMVAJE · AUTOBUSY · METRO</p>
+      <h1>Pražská doprava pro každý den.</h1>
+      <p>Vyhledejte linku, prohlédněte si plánovanou trasu a najděte zastávky v pořadí jízdy.</p>
+      <div class="motif" aria-hidden="true"><i></i><i></i><i></i><i></i></div>
+    </div>
+    <form id="login-form">
+      <h2 id="login-title">Přihlášení</h2>
+      <label for="identifier">Uživatelské jméno nebo osobní číslo</label>
+      <input id="identifier" autocomplete="username" maxlength="64" required>
+      <label for="password">Heslo</label>
+      <input id="password" type="password" autocomplete="current-password" required>
+      <button type="submit" data-permission="auth.login">Přihlásit se</button>
+      <p id="login-status" class="status" role="status"></p>
+    </form>
+  </section>
+  <section id="dashboard" inert>
+    <nav class="sidebar card" aria-label="Hlavní navigace">
+      <a href="#linky" data-view="linky" data-permission="lines.view">Linky a trasy</a>
+      <a href="#koleje" data-view="koleje" data-permission="rail.view">Kolejové tratě</a>
+      <a href="#ucet" data-view="ucet" data-permission="profile.view">Můj účet</a>
+      <a href="#uzivatele" data-view="uzivatele" data-permission="accounts.view" id="user-accounts-link" hidden>Uživatelské účty</a>
+    </nav>
+    <section id="view-linky" class="dashboard-content" aria-labelledby="lines-title">
+      <div class="lines-heading">
+        <h1 id="lines-title">Linky a trasy</h1>
+        <p id="coverage" class="muted"></p>
+      </div>
+      <div class="card lines-toolbar" aria-label="Vyhledávání linek">
+        <label class="line-search-field" data-permission="lines.search" for="search">Vyhledat linku
+          <input id="search" type="search" placeholder="Číslo linky, název nebo dopravce" autocomplete="off">
+        </label>
+        <div class="line-date-field" data-permission="lines.date|lines.today">
+          <label for="date" data-permission="lines.date">Datum provozu</label>
+          <div class="line-date-controls">
+            <input id="date" data-permission="lines.date" type="date" required>
+            <button id="line-today" data-permission="lines.today" class="secondary" type="button">Dnes</button>
+          </div>
+        </div>
+        <div class="line-modes" role="group" aria-label="Druh dopravy">
+          <button type="button" data-line-mode="" data-permission="lines.mode.all" aria-pressed="true">Všechny</button>
+          <button type="button" data-line-mode="tram" data-permission="lines.mode.tram" aria-pressed="false">Tramvaje</button>
+          <button type="button" data-line-mode="bus" data-permission="lines.mode.bus" aria-pressed="false" title="Autobusy a trolejbusy">Autobusy</button>
+          <button type="button" data-line-mode="metro" data-permission="lines.mode.metro" aria-pressed="false">Metro</button>
+        </div>
+      </div>
+      <div class="lines-workspace">
+        <section class="card line-results" aria-labelledby="line-results-title">
+          <div class="line-results-heading">
+            <h2 id="line-results-title">Linky</h2>
+            <p id="status" class="status line-list-status" role="status"></p>
+            <span id="line-result-count" class="line-result-count" hidden></span>
+          </div>
+          <ul id="routes" class="routes" aria-busy="true"></ul>
+        </section>
+        <section id="line-detail" class="card line-detail" aria-labelledby="detail-title">
+          <div class="line-detail-heading">
+            <div class="line-detail-identity">
+              <span id="line-detail-badge" class="badge" aria-hidden="true" hidden></span>
+              <div>
+                <h2 id="detail-title">Mapa Prahy</h2>
+                <p id="line-detail-meta" class="muted"></p>
+              </div>
+            </div>
+            <label id="direction-label" data-permission="lines.direction" for="direction" hidden>Směr
+              <select id="direction"></select>
+            </label>
+          </div>
+          <p id="detail-status" class="status" role="status">Vyberte linku ze seznamu.</p>
+          <div id="map-box" data-permission="lines.map" class="line-map-box">
+            <div id="map" role="region" aria-label="Mapa Prahy a vybrané trasy"></div>
+            <button id="line-fit" data-permission="lines.fit" class="line-map-fit" type="button" hidden>Zobrazit celou trasu</button>
+            <p id="map-status" class="status" role="status"></p>
+            <p id="map-note" class="muted"></p>
+          </div>
+          <div id="line-journey" class="line-journey" hidden>
+            <section class="line-journey-panel" data-permission="lines.stops" aria-labelledby="line-stops-title">
+              <div class="line-journey-heading">
+                <h3 id="line-stops-title">Zastávky</h3>
+                <span id="line-stop-count" class="line-result-count"></span>
+              </div>
+              <ol id="stops" class="stops"></ol>
+            </section>
+            <section class="line-journey-panel" data-permission="lines.departures" aria-labelledby="line-departures-title">
+              <div class="line-journey-heading">
+                <h3 id="line-departures-title">Odjezdy</h3>
+                <span id="line-departure-count" class="line-result-count"></span>
+              </div>
+              <p id="line-origin" class="muted"></p>
+              <p id="line-no-departures" class="muted" hidden>Pro tento směr nejsou k dispozici časy odjezdů.</p>
+              <ul id="times" class="line-departure-times" aria-label="Plánované časy odjezdů"></ul>
+            </section>
+          </div>
+        </section>
+      </div>
+    </section>
+    <section id="view-koleje" class="dashboard-content" aria-labelledby="rail-title" hidden>
+      <div class="heading"><h1 id="rail-title">Kolejové tratě</h1></div>
+      <div class="card detail rail-content">
+        <div class="rail-toolbar">
+          <ul class="rail-legend" aria-label="Legenda značek">
+            <li><span class="rail-symbol switch sjezdova" aria-hidden="true"></span> Sjezdová výhybka</li>
+            <li><span class="rail-symbol switch rozjezdova" aria-hidden="true"></span> Rozjezdová výhybka</li>
+            <li><span class="rail-symbol switch" aria-hidden="true"></span> Výhybka s neurčeným směrem</li>
+            <li><span class="rail-symbol switch dov" aria-hidden="true"></span> Modrý okraj · DOV</li>
+            <li><span id="rail-lens-symbol" class="rail-symbol lens" aria-hidden="true"><i></i><i></i><i></i><i></i></span> Tramvajové čočky</li>
+            <li><span class="rail-speed-key" aria-hidden="true"></span> Rychlostní úsek</li>
+            <li><span class="rail-symbol speed" aria-hidden="true">30</span> Rychlostník</li>
+          </ul>
+          <button id="rail-add" data-permission="rail.create" type="button" disabled>Přidat značku</button>
+        </div>
+        <fieldset class="rail-filters">
+          <legend>Vrstvy mapy</legend>
+          <label data-permission="rail.tram"><input id="rail-show-tram" type="checkbox" checked> Tramvajové koleje</label>
+          <label data-permission="rail.metro"><input id="rail-show-metro" type="checkbox"> Metro</label>
+          <label data-permission="rail.switches"><input id="rail-show-switches" type="checkbox" checked> Výhybky</label>
+          <label data-permission="rail.signals"><input id="rail-show-signals" type="checkbox" checked> Čočky</label>
+          <label data-permission="rail.speeds"><input id="rail-show-speeds" type="checkbox" checked> Rychlostní omezení</label>
+          <label data-permission="rail.signals_unknown"><input id="rail-show-unknown" type="checkbox"> Čočky bez doloženého směru</label>
+        </fieldset>
+        <div id="rail-map" tabindex="0" role="region" aria-label="Mapa kolejových tratí a značek v Praze"></div>
+        <p id="rail-zoom-note" class="muted rail-note">Pro zobrazení výhybek a čoček mapu přibližte.</p>
+        <p class="muted rail-note">Detail značky uvádí zdroj. Pro provoz platí aktuální návěsti a pokyny DPP. <a id="rail-speed-source" href="https://www.dpp.cz/cs/data/zadost-o-povinne-poskytovane-informace-dle-zakona-c-106-1999-sb/2025/provozni%20predpis%20D%201_2.pdf#page=25">Předpis DPP D 1/2</a></p>
+        <p id="rail-status" class="status" role="status"></p>
+        <p id="rail-overlay-status" class="status" role="status"></p>
+        <button id="rail-retry" data-permission="rail.retry" class="secondary" type="button" hidden>Zkusit znovu</button>
+        <form id="rail-marker-form" hidden>
+          <h2 id="rail-form-title">Přidat značku</h2>
+          <label for="rail-kind">Druh značky</label>
+          <select id="rail-kind" name="kind">
+            <option value="switch">Výhybka</option>
+            <option value="signal">Tramvajové čočky</option>
+            <option value="speed">Rychlostní omezení</option>
+          </select>
+          <div id="rail-switch-fields">
+            <label for="rail-switch-direction">Výhybka podle směru</label>
+            <select id="rail-switch-direction" name="switch_direction">
+              <option value="">Neurčeno</option>
+              <option value="sjezdova">Sjezdová</option>
+              <option value="rozjezdova">Rozjezdová</option>
+            </select>
+            <label for="rail-switch-code">Typ výhybky</label>
+            <select id="rail-switch-code" name="switch_code">
+              <option value="V">V · Výhybka</option>
+              <option value="DOV">DOV · Dálkově ovládaná</option>
+              <option value="U">U · Ruční uzamykatelná</option>
+              <option value="Z">Z · Zajišťovací</option>
+            </select>
+          </div>
+          <label id="rail-speed-field" for="rail-speed" hidden>Omezení rychlosti (km/h)
+            <input id="rail-speed" name="speed_kmh" type="number" min="1" max="100" step="1">
+          </label>
+          <label for="rail-note">Poznámka nebo zdroj (volitelné)</label>
+          <input id="rail-note" name="note" maxlength="300">
+          <p id="rail-position" class="status" role="status">Vyberte místo kliknutím do mapy.</p>
+          <div id="rail-direction-actions" class="account-form-actions" hidden>
+            <button id="rail-flip-direction" data-permission="rail.flip" class="secondary" type="button">Otočit šipku</button>
+            <button id="rail-confirm-direction" data-permission="rail.confirm" class="secondary" type="button">Potvrdit směr</button>
+          </div>
+          <div class="account-form-actions">
+            <button id="rail-save" data-permission="rail.create|rail.edit" type="submit" disabled>Uložit značku</button>
+            <button id="rail-new-placement" data-permission="rail.move" class="secondary" type="button" hidden>Změnit umístění</button>
+            <button id="rail-center" data-permission="rail.center" class="secondary" type="button">Použít střed mapy</button>
+            <button id="rail-cancel" data-permission="rail.cancel" class="secondary" type="button">Zrušit</button>
+          </div>
+          <p id="rail-form-status" class="status" role="status"></p>
+        </form>
+      </div>
+    </section>
+    <section id="view-ucet" class="dashboard-content" aria-labelledby="account-title" hidden>
+      <div class="heading"><h1 id="account-title">Můj účet</h1></div>
+      <div class="card detail account-content">
+        <dl id="profile" class="profile"></dl>
+      </div>
+    </section>
+    <section id="view-uzivatele" class="dashboard-content" aria-labelledby="user-accounts-title" hidden>
+      <div class="heading user-accounts-heading"><h1 id="user-accounts-title">Uživatelské účty</h1></div>
+      <nav class="permission-tabs" aria-label="Správa účtů">
+        <a id="accounts-tab" href="#uzivatele" data-permission="accounts.view">Přehled účtů</a>
+        <a id="permissions-tab" href="#opravneni" data-permission="permissions.view">Oprávnění</a>
+      </nav>
+      <div id="account-overview" class="card detail account-content">
+        <button id="new-account" data-permission="accounts.create" type="button">Nový účet</button>
+        <p id="account-status" class="status" role="status"></p>
+        <ul id="account-list" class="account-list"></ul>
+        <div class="account-pages">
+          <button id="accounts-prev" data-permission="accounts.prev" class="secondary" disabled>Předchozí</button>
+          <button id="accounts-next" data-permission="accounts.next" class="secondary" disabled>Další</button>
+        </div>
+        <p id="create-account-status" class="status" role="status"></p>
+        <dialog id="account-editor" class="card" aria-labelledby="account-form-title">
+          <form id="create-account">
+            <h2 id="account-form-title">Založit účet</h2>
+            <table class="account-editor-table">
+              <thead><tr><th scope="col">Údaj</th><th scope="col">Hodnota</th></tr></thead>
+              <tbody>
+                <tr>
+                  <th scope="row"><label for="new-identifier">Uživatelské jméno nebo osobní číslo</label></th>
+                  <td><input id="new-identifier" name="identifier" minlength="2" maxlength="64" autocapitalize="none" autocomplete="off" required></td>
+                </tr>
+                <tr>
+                  <th scope="row"><label for="new-name">Jméno a příjmení (volitelné)</label></th>
+                  <td><input id="new-name" name="name" maxlength="100" autocomplete="off"></td>
+                </tr>
+                <tr data-permission="permissions.assign">
+                  <th scope="row"><label for="account-access-role">Role v aplikaci</label></th>
+                  <td>
+                    <div class="account-role-controls">
+                      <select id="account-access-role" name="access_role">
+                        <option value="auto" id="account-role-auto">Podle přihlašovacího údaje</option>
+                        <option value="admin">Správce</option>
+                        <option value="employee">Zaměstnanec</option>
+                        <option value="user">Uživatel</option>
+                      </select>
+                      <button id="assign-role" data-permission="permissions.assign" class="secondary" type="button" hidden>Uložit roli</button>
+                    </div>
+                  </td>
+                </tr>
+                <tr>
+                  <th scope="row"><label for="new-password" id="account-password-label">Počáteční heslo (alespoň 6 znaků)</label></th>
+                  <td><input id="new-password" name="password" type="password" minlength="6" maxlength="72" autocomplete="new-password" required></td>
+                </tr>
+              </tbody>
+            </table>
+            <p id="account-editor-status" class="status" role="status"></p>
+            <div class="account-form-actions">
+              <button id="save-account" data-permission="accounts.create|accounts.edit" type="submit">Založit účet</button>
+              <button id="cancel-account" data-permission="accounts.cancel" class="secondary" type="button">Zrušit</button>
+            </div>
+          </form>
+        </dialog>
+      </div>
+      <section id="permission-view" class="card detail account-content" aria-labelledby="permission-title" hidden>
+        <div class="permission-heading">
+          <div><h2 id="permission-title">Oprávnění rolí</h2><p class="muted">Správce má přístup ke všem funkcím. Změny platí pro celou vybranou roli.</p></div>
+          <button id="save-permissions" data-permission="permissions.save" type="button" disabled>Uložit oprávnění</button>
+        </div>
+        <p id="permission-status" class="status" role="status"></p>
+        <div class="permission-table-scroll">
+          <table class="permission-table">
+            <thead><tr><th scope="col">Funkce</th><th scope="col">Správce</th><th scope="col">Zaměstnanec</th><th scope="col">Uživatel</th></tr></thead>
+            <tbody id="permission-rows"></tbody>
+          </table>
+        </div>
+      </section>
+    </section>
+    <section id="view-no-access" class="card detail" hidden><h1>Žádné dostupné funkce</h1><p class="muted">Přístup k funkcím vám nastaví správce.</p></section>
+  </section>
+</main>
+<footer><span>iDriver</span><span><a href="https://pid.cz/o-systemu/opendata/">Jízdní řády © PID / ROPID a IDSK</a> · <a href="https://geoportalpraha.cz/data-a-sluzby/otevrena-data">Datový podklad © IPR Praha</a></span></footer>
+</body>
+</html>

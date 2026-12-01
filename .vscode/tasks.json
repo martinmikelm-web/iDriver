@@ -1,0 +1,30 @@
+{
+  "version": "2.0.0",
+  "tasks": [
+    {
+      "label": "iDriver: spustit lokálně",
+      "type": "process",
+      "command": "python3",
+      "args": [
+        "server.py"
+      ],
+      "options": {
+        "cwd": "${workspaceFolder}"
+      },
+      "problemMatcher": []
+    },
+    {
+      "label": "iDriver: načíst jízdní řády PID",
+      "type": "process",
+      "command": "python3",
+      "args": [
+        "manage.py",
+        "import-feed"
+      ],
+      "options": {
+        "cwd": "${workspaceFolder}"
+      },
+      "problemMatcher": []
+    }
+  ]
+}
