@@ -14,6 +14,8 @@ from uuid import UUID
 from zoneinfo import ZoneInfo
 
 import transit
+from driver_shifts import (estimate_pay, month_limits, pay_profile, quarter_for, shift_date,
+                           shift_payload, shift_summary)
 
 STATIC = Path(__file__).with_name('static')
 RAIL_VECTOR = Path(__file__).with_name('rail-data') / 'prague-osm.json'
@@ -261,9 +263,9 @@ def reply(start, status, body, content_type='application/json; charset=utf-8', h
         ('Content-Type', content_type), ('Content-Length', str(len(body))),
         ('Cache-Control', 'no-store'), ('X-Content-Type-Options', 'nosniff'),
         ('Content-Security-Policy', "default-src 'self'; "
-         "script-src 'self' https://unpkg.com; style-src 'self' https://unpkg.com; "
-         "img-src 'self' https://tile.openstreetmap.org; "
-         "frame-ancestors 'none'; base-uri 'none'"),
+         "script-src 'self' https://unpkg.com 'wasm-unsafe-eval' https://cdn.jsdelivr.net; style-src 'self' https://unpkg.com; "
+         "img-src 'self' blob: https://tile.openstreetmap.org; worker-src 'self' blob:; connect-src 'self' https://cdn.jsdelivr.net; "
+         "frame-src https://mapa.pid.cz; frame-ancestors 'none'; base-uri 'none'"),
         ('Referrer-Policy', 'no-referrer'), *headers,
     ])
     return [body]
@@ -271,7 +273,8 @@ def reply(start, status, body, content_type='application/json; charset=utf-8', h
 
 def session_cookie(token, age, environ):
     secure = '; Secure' if os.getenv('RENDER') == 'true' or environ['wsgi.url_scheme'] == 'https' else ''
-    return f'idriver={token}; HttpOnly; SameSite=Strict; Path=/; Max-Age={age}{secure}'
+    lifetime = f'; Max-Age={age}' if age is not None else ''
+    return f'idriver={token}; HttpOnly; SameSite=Strict; Path=/{lifetime}{secure}'
 
 
 def application(environ, start):
@@ -282,7 +285,7 @@ def application(environ, start):
         return reply(start, status, body, headers=headers)
 
     assets = {'/': ('index.html', 'text/html'), '/style.css': ('style.css', 'text/css'),
-              '/app.js': ('app.js', 'text/javascript'), '/logo.svg': ('logo.svg', 'image/svg+xml')}
+              '/app.js': ('app.js', 'text/javascript'), '/shifts.js': ('shifts.js', 'text/javascript'), '/logo.svg': ('logo.svg', 'image/svg+xml')}
     if method == 'GET' and path in assets:
         filename, mime = assets[path]
         return reply(start, '200 OK', (STATIC / filename).read_bytes(), mime + '; charset=utf-8')
@@ -313,7 +316,8 @@ def application(environ, start):
             profile = account_profile(session.get('user') or {})
             if profile['role'] != account_role(identifier):
                 return send('403 Forbidden', {'error': 'Účet nemá přiřazenou platnou roli iDriver.'})
-            token, age = session['access_token'], int(session['expires_in'])
+            token = session['access_token']
+            age = int(session['expires_in']) if data.get('remember') is True else None
             profile['permissions'] = session_permissions(profile, token)
             return send('200 OK', profile, [('Set-Cookie', session_cookie(token, age, environ))])
         cookie = SimpleCookie(environ.get('HTTP_COOKIE', '')).get('idriver')
@@ -338,6 +342,134 @@ def application(environ, start):
 
         if method == 'GET' and path == '/api/session':
             return send('200 OK', dict(profile, permissions=sorted(grants)))
+        if path == '/api/shift-tram-stops' and method == 'GET':
+            require('shifts.view', 'shifts.plan', 'shifts.edit')
+            if not transit.DATABASE.is_file():
+                return send('503 Service Unavailable', {'error': 'Jízdní řády PID se zatím připravují.'})
+            return send('200 OK', {'stops': transit.roster_tram_stops()})
+        if path == '/api/shift-departures' and method == 'GET':
+            require('shifts.view', 'shifts.plan', 'shifts.edit')
+            if not transit.DATABASE.is_file():
+                return send('503 Service Unavailable', {'error': 'Jízdní řády PID se zatím připravují.'})
+            params = parse_qs(environ.get('QUERY_STRING', ''))
+            day = shift_date(params.get('date', [''])[0])
+            line = params.get('line', [''])[0]
+            if not line:
+                lines = {route['number'] for offset in (0, 1)
+                         for route in transit.lookup(day.fromordinal(day.toordinal() + offset))['routes']
+                         if route['mode'] == 'tram' and re.fullmatch(r'[0-9]{1,3}', route['number'])}
+                return send('200 OK', {'lines': sorted(lines, key=int)})
+            if not re.fullmatch(r'[0-9]{1,3}', line):
+                raise ValueError('Použijte číslo tramvajové linky.')
+            stop = params.get('stop', [''])[0] or None
+            return send('200 OK', {'departures' if stop else 'stops': transit.roster_departures(day, line, stop)})
+        if path in ('/api/shift-transit', '/api/shift-map') and method == 'GET':
+            require('shifts.view', 'shifts.map' if path == '/api/shift-map' else 'shifts.timetable')
+            if not transit.DATABASE.is_file():
+                return send('503 Service Unavailable', {'error': 'Jízdní řády PID se zatím připravují.'})
+            params = parse_qs(environ.get('QUERY_STRING', ''))
+            day = shift_date(params.get('date', [''])[0])
+            headers = {'apikey': AUTH_KEY, 'Authorization': 'Bearer ' + token}
+            try:
+                rows = supabase_json(SUPABASE_URL + '/rest/v1/idriver_shifts' +
+                                     f'?service_date=eq.{day}', headers)
+            except HTTPError as error:
+                if error.code == 404:
+                    return send('503 Service Unavailable', {'error': 'Spusťte v Supabase migraci driver-shifts.sql.'})
+                raise
+            if not rows:
+                return send('404 Not Found', {'error': 'Služba v rozpisu nebyla nalezena.'})
+            shift = shift_summary(rows[0])
+            revision = params.get('revision', [''])[0]
+            if revision != shift['revision']:
+                return send('409 Conflict', {'error': 'Služba se změnila. Obnovte přehled.'})
+            if path == '/api/shift-map':
+                return send('200 OK', transit.shift_map(day, shift['segments'], 'shifts.timetable' in grants))
+            return send('200 OK', {'performances': transit.shift_transit(day, shift['segments'])})
+        if path == '/api/driver-pay' and method in ('GET', 'PUT'):
+            require('shifts.view', 'shifts.pay')
+            params = parse_qs(environ.get('QUERY_STRING', ''))
+            first, last = month_limits(params.get('month', [''])[0])
+            quarter = quarter_for(first)
+            base = SUPABASE_URL + '/rest/v1/'
+            headers = {'apikey': AUTH_KEY, 'Authorization': 'Bearer ' + token,
+                       'Content-Type': 'application/json'}
+            try:
+                profile_url = base + 'idriver_pay_profiles'
+                if method == 'PUT':
+                    if environ.get('CONTENT_TYPE', '').split(';', 1)[0].strip() != 'application/json':
+                        return send('415 Unsupported Media Type', {'error': 'Použijte JSON.'})
+                    fields = pay_profile(json_body(environ), quarter)
+                    supabase_json(profile_url, dict(headers, Prefer='resolution=merge-duplicates'), fields, 'POST')
+                    return send('200 OK', {})
+                rates = supabase_json(base + f'idriver_pay_rates?valid_from=lt.{last}&valid_to=gte.{first}', headers)
+                published = [rate for rate in rates if rate['clause'] in ('2.1', '5.1')]
+                profiles = supabase_json(profile_url + f'?quarter=eq.{quarter}', headers)
+                if not profiles:
+                    return send('200 OK', {'profile': None, 'quarter': quarter.isoformat(), 'published_rates': published})
+                pay = {key: value for key, value in profiles[0].items() if key != 'user_id'}
+                shifts = supabase_json(base + f'idriver_shifts?service_date=gte.{first}&service_date=lt.{last}', headers)
+                return send('200 OK', {'profile': pay, 'quarter': quarter.isoformat(),
+                                       'rates_available': bool(rates), 'published_rates': published,
+                                       'estimate': estimate_pay(shifts, pay, rates)})
+            except HTTPError as error:
+                if error.code == 404:
+                    return send('503 Service Unavailable', {'error': 'Spusťte v Supabase migraci driver-pay.sql.'})
+                if error.code == 403:
+                    raise PermissionError from error
+                raise
+        if path == '/api/shifts' and method in ('GET', 'POST', 'PUT', 'DELETE'):
+            require('shifts.view')
+            params = parse_qs(environ.get('QUERY_STRING', ''))
+            headers = {'apikey': AUTH_KEY, 'Authorization': 'Bearer ' + token,
+                       'Content-Type': 'application/json', 'Prefer': 'return=representation'}
+            url = SUPABASE_URL + '/rest/v1/idriver_shifts'
+            try:
+                if method == 'GET':
+                    first, last = month_limits(params.get('month', [''])[0])
+                    # The prior day can contain a performance that continues into this month.
+                    first = first.fromordinal(first.toordinal() - 1)
+                    rows = supabase_json(url + f'?service_date=gte.{first}&service_date=lt.{last}'
+                                         '&order=service_date', headers)
+                    return send('200 OK', {'shifts': [
+                        shift_summary({key: value for key, value in row.items() if key != 'user_id'})
+                        for row in rows]})
+                require('shifts.delete' if method == 'DELETE' else 'shifts.edit')
+                if method == 'DELETE':
+                    day = shift_date(params.get('date', [''])[0])
+                    revision = UUID(params.get('revision', [''])[0])
+                    body = None
+                else:
+                    if environ.get('CONTENT_TYPE', '').split(';', 1)[0].strip() != 'application/json':
+                        return send('415 Unsupported Media Type', {'error': 'Použijte JSON.'})
+                    data = json_body(environ, limit=80000)
+                    if 'premium_minutes' in data:
+                        require('shifts.pay')
+                    body = shift_payload(data)
+                    if any(part.get('planned_rides') for part in body['segments']):
+                        require('shifts.plan')
+                    day = body['service_date']
+                    if method == 'PUT':
+                        revision = UUID(data.get('revision') or '')
+                        del body['service_date']
+                        if 'premium_minutes' not in data:
+                            del body['premium_minutes']
+                if method == 'POST':
+                    supabase_json(url, headers, body, 'POST')
+                    return send('201 Created', {})
+                rows = supabase_json(url + f'?service_date=eq.{day}&revision=eq.{revision}', headers, body,
+                                     'PATCH' if method == 'PUT' else 'DELETE')
+                if not rows:
+                    return send('409 Conflict', {'error': 'Služba se mezitím změnila. Obnovte přehled.'})
+                return send('200 OK', {})
+            except HTTPError as error:
+                if error.code == 409:
+                    return send('409 Conflict', {'error': 'Tento den už v přehledu existuje. Otevřete jej k úpravě.'})
+                if error.code == 404:
+                    return send('503 Service Unavailable', {'error': 'Spusťte v Supabase migraci driver-shifts.sql.'})
+                if error.code == 403:
+                    raise PermissionError from error
+                raise
         if ((path == '/api/permissions' and method in ('GET', 'PUT')) or
                 (path == '/api/permissions/role' and method == 'PUT')):
             require('permissions.view')

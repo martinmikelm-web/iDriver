@@ -30,7 +30,7 @@ Pro spuštění aplikace stačí publishable klíč. Správcovský klíč použ�
 
 1. Uložte projekt do vlastního repozitáře a v Renderu vytvořte Blueprint z `render.yaml`.
 2. Při nastavení vyplňte `SUPABASE_URL` a `SUPABASE_PUBLISHABLE_KEY`.
-3. Po spuštění služba stáhne jízdní řády a připraví SQLite databázi. Stahování opakuje každých šest hodin, při chybě každých pět minut. Po restartu s prázdným diskem se databáze znovu vytvoří. Stav samotného serveru je dostupný na `/health`.
+3. Při sestavení se stáhnou jízdní řády PID a připraví se SQLite databáze. Pro ručně vytvořenou službu nastavte Build Command na `pip install -r requirements.txt && python manage.py import-feed` a Start Command na `python run_render.py`. Běžící služba aktualizuje data každých šest hodin, při chybě každých pět minut. Stav samotného serveru je dostupný na `/health`.
 
 ## Co pokrývají data
 
@@ -73,3 +73,12 @@ V Supabase SQL Editoru spusťte `supabase/permissions.sql` po nastavení kolejov
 - Správce má přístup ke všem funkcím. Správa účtů a oprávnění je vyhrazena správci. Přihlášení a odhlášení zůstává dostupné všem. Starší účty převezmou roli podle stávající správy a způsobu přihlášení, dokud správce roli nezmění.
 
 Novou funkci přidejte do `permissions.json` s unikátním klíčem, českým názvem, skupinou a výchozími rolemi. Stejný klíč použijte na ovládacím prvku a ve všech serverových operacích, které jej obsluhují. Záložka Oprávnění funkci načte z registru automaticky. Pokud funkce poskytuje přímý přístup přes Supabase, doplňte také kontrolu v příslušném SQL.
+
+## Služby řidiče
+
+V Supabase SQL Editoru spusťte `supabase/driver-shifts.sql` a potom `supabase/driver-pay.sql`. Obě migrace používají pravidla z `supabase/permissions.sql`, která musí být nainstalovaná před nimi. Pozice, vozidla, rozpisy i mzdové profily jsou soukromé pro každý účet. Správce povoluje jednotlivé funkce v **Oprávnění**.
+
+- V **Přehledu služeb** vyberte měsíc a den. Každý den má jeden záznam s více výkony. U časů po půlnoci vyberte příznak následujícího dne. Bezpečnostní přestávku evidujte uvnitř výkonu. Neplacená přestávka se odečte, mezera mezi výkony se do odpracovaného času nezahrne.
+- **Import služeb** načítá Tesseract.js a český jazykový model ze sítě, samotné snímky však zpracovává prohlížeč. Rozpoznané dny se ukládají po výběru snímků automaticky. Existující dny se nemění a rozporné dny se přeskočí.
+- **Moje služba** zobrazuje rozpis a nejbližší událost. Oznámení z prohlížeče vyžadují otevřenou aplikaci a souhlas. Export do kalendáře používá iCalendar s upozorněním. PDF se ukládá přes tiskový dialog.
+- **Moje mzda** uvádí vybrané složky hrubé mzdy. Sazby uložené v Supabase mají datum účinnosti a odkaz na příslušný bod [mzdového předpisu DPP](https://portal.dopravniodborypraha.cz/public_doc.php?id=7#page=1). Profil s průměrným výdělkem se ukládá po čtvrtletích. Tato verze zahrnuje tarif, noční, víkendový a odpolední příplatek, příplatek za výslovně označenou dělenou směnu a nerovnoměrnou pracovní dobu. Zahrnuje také ručně potvrzené minuty placeného přesčasu, svátku s příplatkem a řízení historického vozu či trolejbusu. Ostatní příplatky, odměny, náhrady a srážky zatím výpočet nepokrývá.

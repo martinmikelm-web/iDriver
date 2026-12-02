@@ -8,7 +8,9 @@ if ('scrollRestoration' in history) history.scrollRestoration = 'manual';
 function scrollToTop() {
   window.scrollTo({top: 0, left: 0, behavior: 'instant'});
 }
-window.addEventListener('pageshow', () => requestAnimationFrame(scrollToTop));
+window.addEventListener('pageshow', event => {
+  if (!event.persisted) scrollToTop();
+});
 const dateInput = byId('date');
 function pragueToday() {
   return new Intl.DateTimeFormat('sv-SE', {timeZone: 'Europe/Prague'}).format(new Date());
@@ -39,16 +41,54 @@ function applyPermissions() {
     element.classList.toggle('permission-denied', !element.dataset.permission.split('|').some(can));
   }
 }
+const railPidLive = byId('rail-pid-live');
+railPidLive.addEventListener('toggle', () => {
+  const frame = byId('rail-pid-frame');
+  if (railPidLive.open && can('rail.live') && can('rail.view') && !frame.hasAttribute('src')) {
+    frame.src = railPidLive.querySelector('a').href;
+  }
+});
 let presenceTab, presenceTimer, presencePending, presenceVersion = 0;
 
-async function api(path, options) {
-  const response = await fetch('/api/' + path, options);
-  const data = await response.json();
-  if (!response.ok) {
-    if (response.status === 401 && path !== 'login' && sessionProfile) showLogin(data.error);
-    throw Object.assign(new Error(data.error), {status: response.status, code: data.code});
+let contentRequests = 0, contentLoadingTimer;
+function updateContentLoading() {
+  const indicator = byId('content-loading');
+  if (contentRequests && sessionProfile) {
+    if (indicator.hidden && !contentLoadingTimer) {
+      contentLoadingTimer = setTimeout(() => {
+        contentLoadingTimer = undefined;
+        indicator.hidden = !contentRequests || !sessionProfile;
+      }, 180);
+    }
+    return;
   }
-  return data;
+  clearTimeout(contentLoadingTimer);
+  contentLoadingTimer = undefined;
+  indicator.hidden = true;
+}
+
+async function api(path, options) {
+  const resource = path.split('?', 1)[0];
+  const track = Boolean(sessionProfile) && !['presence', 'accounts/presence', 'logout'].includes(resource);
+  if (track) {
+    contentRequests++;
+    updateContentLoading();
+  }
+  try {
+    const response = await fetch('/api/' + path, options);
+    const data = await response.json().catch(() => null);
+    if (!data || !response.ok) {
+      const message = data?.error || 'Server iDriveru právě neodpovídá. Zkus to znovu.';
+      if (response.status === 401 && resource !== 'login' && sessionProfile) showLogin(message);
+      throw Object.assign(new Error(message), {status: response.status, code: data?.code});
+    }
+    return data;
+  } finally {
+    if (track) {
+      contentRequests--;
+      updateContentLoading();
+    }
+  }
 }
 function showLogin(message = '') {
   listRequest++;
@@ -62,6 +102,8 @@ function showLogin(message = '') {
   byId('signed-in-name').textContent = '';
   byId('user-accounts-link').hidden = true;
   sessionProfile = null;
+  document.dispatchEvent(new Event('idriver:logout'));
+  updateContentLoading();
   grants.clear();
   permissionRequest++;
   routeMap?.remove();
@@ -102,7 +144,6 @@ function showDashboard(profile) {
   byId('dashboard').removeAttribute('inert');
   if (can('presence.self')) startPresence();
   showView();
-  scrollToTop();
 }
 function renderSignedIn(profile) {
   byId('signed-in-name').textContent = profile.name || profile.identifier || 'Přihlášený uživatel';
@@ -158,13 +199,19 @@ document.addEventListener('visibilitychange', () => {
 function requestedView() {
   const requested = location.hash.slice(1);
   if (!sessionProfile) return 'linky';
+  const shiftView = document.querySelectorAll('[data-shift-view]');
+  const requestedShift = [...shiftView].find(link => link.dataset.shiftView === requested);
+  if (requestedShift && can('shifts.view') && (!requestedShift.dataset.permission || can(requestedShift.dataset.permission))) {
+    return requested;
+  }
   if (requested === 'opravneni' && can('permissions.view')) return requested;
   const available = viewLinks.filter(link => can(link.dataset.permission));
   return available.find(link => link.dataset.view === requested)?.dataset.view
     || available[0]?.dataset.view || 'no-access';
 }
 function displayView(view) {
-  const root = view === 'opravneni' ? 'uzivatele' : view;
+  const shiftView = [...document.querySelectorAll('[data-shift-view]')].some(link => link.dataset.shiftView === view);
+  const root = view === 'opravneni' ? 'uzivatele' : shiftView ? 'sluzby' : view;
   byId('view-no-access').hidden = root !== 'no-access';
   byId('account-overview').hidden = view !== 'uzivatele';
   byId('permission-view').hidden = view !== 'opravneni';
@@ -185,7 +232,7 @@ function showView() {
   if (activeView === 'opravneni') permissionRequest++;
   activeView = view;
   displayView(view);
-  scrollToTop();
+  document.dispatchEvent(new CustomEvent('idriver:view', {detail: view}));
   if (view === 'linky') {
     if (!linesLoaded) {
       linesLoaded = true;
@@ -214,7 +261,11 @@ byId('login-form').addEventListener('submit', async event => {
   try {
     const session = await api('login', {
       method: 'POST', headers: {'Content-Type': 'application/json'},
-      body: JSON.stringify({identifier: byId('identifier').value, password: byId('password').value}),
+      body: JSON.stringify({
+        identifier: byId('identifier').value,
+        password: byId('password').value,
+        remember: byId('remember-session').checked,
+      }),
     });
     byId('password').value = '';
     await showDashboard(session);
@@ -252,7 +303,7 @@ byId('logout').addEventListener('click', async event => {
     }
     await api('logout', {method: 'POST'});
     showLogin();
-    byId('identifier').focus();
+    byId('identifier').focus({preventScroll: true});
   } catch (error) {
     status.textContent = error.message;
   } finally {
@@ -386,7 +437,7 @@ function openAccountForm(profile = null) {
   byId('create-account-status').textContent = '';
   byId('account-editor-status').textContent = '';
   if (!accountEditor.open) accountEditor.showModal();
-  identifier.focus();
+  identifier.focus({preventScroll: true});
 }
 byId('account-access-role').addEventListener('change', event => {
   byId('assign-role').disabled = !editingAccount || event.target.value === accessRole(editingAccount);
@@ -622,12 +673,7 @@ function renderRoutes() {
     button.append(number, description);
     button.dataset.route = route.id;
     button.disabled = !can('lines.detail');
-    button.addEventListener('click', () => {
-      loadDetails(route);
-      if (matchMedia('(max-width: 780px)').matches) {
-        byId('line-detail').scrollIntoView({block: 'start'});
-      }
-    });
+    button.addEventListener('click', () => loadDetails(route));
     item.append(button);
     return item;
   }));
@@ -1293,7 +1339,7 @@ function openRailForm(marker, imported = false) {
     byId('rail-map').classList.add('rail-picking');
     updateRailFields();
     resetRailPlacement();
-    kind.focus();
+    kind.focus({preventScroll: true});
     return;
   }
   railEditing = imported ? 'osm:' + (marker.osm_id || marker.id) : marker.id;
@@ -1320,14 +1366,14 @@ function openRailForm(marker, imported = false) {
     byId('rail-map').classList.add('rail-picking');
   }
   updateRailFields();
-  byId('rail-note').focus();
+  byId('rail-note').focus({preventScroll: true});
 }
 byId('rail-add').addEventListener('click', () => openRailForm());
 byId('rail-new-placement').addEventListener('click', () => {
   if (railSaving) return;
   resetRailPlacement();
   byId('rail-map').classList.add('rail-picking');
-  byId('rail-map').focus();
+  byId('rail-map').focus({preventScroll: true});
 });
 byId('rail-kind').addEventListener('change', () => {
   updateRailFields();
