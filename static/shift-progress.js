@@ -1,6 +1,9 @@
 const progress = key => byId('progress-' + key);
 let progressPlans = [], progressState, progressOwner, progressRequest = 0, progressLivePending = false;
 let progressAwaitingResume = false;
+let rosterVehicles = [];
+let rosterEntry;
+const rosterKey = owner => 'idriver-roster:' + owner;
 const progressClock = new Intl.DateTimeFormat('cs-CZ', {timeZone: 'Europe/Prague', hour:'2-digit', minute:'2-digit', hourCycle:'h23'});
 const panelClock = new Intl.DateTimeFormat('cs-CZ', {
   timeZone: 'Europe/Prague', hour:'2-digit', minute:'2-digit', second:'2-digit', hourCycle:'h23'
@@ -50,7 +53,7 @@ function renderProgress() {
   progress('state').dataset.state = state;
   progress('plan').disabled = progress('date').disabled = state !== 'idle';
   progress('vehicle').disabled = progressAwaitingResume;
-  progress('resume').hidden = !progressAwaitingResume;
+  progress('resume').hidden = state === 'idle';
   progress('start').disabled = state !== 'idle' || !progress('vehicle').value || !progress('plan').value || !progress('date').value;
   progress('finish').disabled = progressAwaitingResume || state === 'idle';
   progress('break_start').disabled = progressAwaitingResume || state !== 'working';
@@ -127,7 +130,12 @@ async function loadProgress() {
   progress('vehicle').replaceChildren(new Option('Vyber vůz', ''));
   renderProgress();
   syncPanelVehicles();
-  progress('error').textContent = 'Načítám koncepty a katalog…';
+  rosterVehicles = [];
+  rosterEntry = undefined;
+  progress('register-plan').replaceChildren(new Option('Vyber koncept', ''));
+  progress('register-add').disabled = true;
+  rosterStatus().textContent = 'Načítám koncepty a katalog…';
+  progress('error').textContent = '';
   try {
     const [{vehicles}, data] = await Promise.all([loadTramCatalog(),api('shift-builder?offset=0')]);
     if (request !== progressRequest || !progressOwner) return;
@@ -140,8 +148,14 @@ async function loadProgress() {
       plans.push(...page.plans);
     }
     progressPlans = plans;
+    rosterVehicles = vehicles;
+    progress('register-plan').replaceChildren(new Option('Vyber koncept', ''), ...plans.map(({id,details}) =>
+      new Option(builderShiftName(details) + ' · ' + builderDepotLabel(details.depot), id)));
+    progress('register-add').disabled = !plans.length;
+    rosterStatus().textContent = '';
+    renderRoster(true);
     for (const {id,details} of plans) progress('plan').add(new Option(
-      ['Linka ' + details.line, details.code || details.order, details.depot, builderTime(details.rides[0].stops[0][1])].join(' · '),id));
+      [builderShiftName(details), builderDepotLabel(details.depot), builderTime(details.rides[0].stops[0][1])].join(' · '),id));
     for (const vehicle of vehicles) progress('vehicle').add(new Option(vehicle.number + ' · ' + vehicle.type,vehicle.number));
     progress('resume').disabled = false;
     syncPanelVehicles();
@@ -150,16 +164,22 @@ async function loadProgress() {
     renderProgress();
     progressLive();
   } catch (error) {
-    if (request === progressRequest) progress('error').textContent = error.message;
+    if (request === progressRequest) rosterStatus().textContent = error.message;
   }
 }
 progress('resume').addEventListener('click', () => {
-  if (!progressAwaitingResume || !progressOwner || !can('progress.view')) return;
+  if (!progressState?.state || progressState.state === 'idle' || !progressOwner || !can('progress.view')) return;
+  rosterEntry = readRoster().find(entry => entry.planId === progressState.plan && entry.date === progressState.date);
   progress('date').value = progressState.date || '';
   progress('plan').value = progressState.plan || '';
   progress('vehicle').value = progressState.vehicle || '';
   progressAwaitingResume = false;
   renderProgress();
+  if (progress('panel-open').disabled) {
+    rosterStatus().textContent = 'K rozpracovanému výkonu chybí koncept nebo vůz.';
+    return;
+  }
+  openProgressPanel();
   progressLive();
 });
 for (const key of ['date','plan','vehicle']) progress(key).addEventListener('change', () => {
@@ -173,13 +193,18 @@ for (const key of ['date','plan','vehicle']) progress(key).addEventListener('cha
   }
 });
 document.addEventListener('idriver:view', event => {
-  if (event.detail === 'prubeh-smeny') loadProgress();
+  if (event.detail === 'prubeh-smeny' || event.detail === 'rozpis-smen') loadProgress();
   else closeProgressPanel();
 });
 document.addEventListener('idriver:logout', () => {
   closeProgressPanel();
   progressRequest++;
   progressPlans = [];
+  rosterVehicles = [];
+  rosterEntry = undefined;
+  for (const id of ['upcoming-list','register-list','register-plan']) progress(id).replaceChildren();
+  progress('register-date').value = '';
+  progress('register-status').textContent = progress('roster-status').textContent = '';
   progressState = progressOwner = undefined;
   progress('history').replaceChildren();
   progress('live').textContent = 'Vyber vůz.';
@@ -188,12 +213,15 @@ setInterval(() => {
   if (activeView === 'prubeh-smeny') {
     progressTick();
     progressLive();
+    renderRoster();
   }
 }, 20000);
 
 function syncPanelVehicles() {
   const selector = progress('panel-vehicle');
-  selector.replaceChildren(...Array.from(progress('vehicle').options, option => option.cloneNode(true)));
+  const assigned = rosterEntry?.vehicles || [];
+  selector.replaceChildren(...Array.from(progress('vehicle').options)
+    .filter(option => rosterEntry ? assigned.includes(option.value) : true).map(option => option.cloneNode(true)));
   selector.value = progress('vehicle').value;
 }
 
@@ -288,3 +316,138 @@ function renderProgressPanel(plan, now, at, ride, next) {
 setInterval(() => {
   if (progress('panel').open) progressTick();
 }, 1000);
+
+function readRoster() {
+  try {
+    const entries = JSON.parse(localStorage.getItem(rosterKey(progressOwner)));
+    return Array.isArray(entries) ? entries : [];
+  } catch {
+    return [];
+  }
+}
+
+function updateRoster(change) {
+  try {
+    localStorage.setItem(rosterKey(progressOwner), JSON.stringify(change(readRoster())));
+    rosterStatus().textContent = '';
+    renderRoster(true);
+  } catch (error) {
+    rosterStatus().textContent = error.message;
+  }
+}
+
+function rosterStatus() {
+  return progress(activeView === 'rozpis-smen' ? 'register-status' : 'roster-status');
+}
+
+progress('register-add').addEventListener('click', () => {
+  if (!progressOwner || !can('progress.view') || !can('builder.saved')) return;
+  const date = progress('register-date').value;
+  const planId = progress('register-plan').value;
+  if (!date || !progressPlans.some(plan => plan.id === planId)) {
+    rosterStatus().textContent = 'Vyber datum a koncept směny.';
+    return;
+  }
+  updateRoster(entries => {
+    if (entries.some(entry => entry.date === date && entry.planId === planId)) {
+      throw new Error('Tahle směna už je na tento den v rozpisu.');
+    }
+    return [...entries, {id:crypto.randomUUID(),date,planId,vehicles:[]}];
+  });
+});
+
+const rosterDateLabel = new Intl.DateTimeFormat('cs-CZ',{weekday:'long',day:'numeric',month:'long',year:'numeric',timeZone:'UTC'});
+function renderRoster(force = false) {
+  if (!progressOwner || !can('progress.view')) return;
+  const today = pragueToday();
+  const [hours,minutes] = progressClock.format(new Date()).split(':').map(Number);
+  const items = readRoster().map(entry => {
+    const plan = progressPlans.find(item => item.id === entry.planId)?.details;
+    const start = plan?.rides[0]?.stops[0][1] ?? 0;
+    const end = plan?.rides.at(-1)?.stops.at(-1)[1] ?? 0;
+    const offset = (Date.parse(entry.date) - Date.parse(today)) / 60000;
+    return {entry,plan,start,end,offset};
+  }).sort((a,b) => a.offset + a.start - (b.offset + b.start));
+  const upcoming = items.filter(item => item.plan && item.offset + item.end >= hours * 60 + minutes);
+  const lists = [['upcoming-list',upcoming,false],['register-list',items,true]];
+  for (const [id, rows, register] of lists) {
+    const list = progress(id);
+    const signature = JSON.stringify(rows.map(({entry,plan,start,end}) => [entry,plan?.line,plan?.order,start,end]));
+    if (!force && list.dataset.signature === signature) continue;
+    list.dataset.signature = signature;
+    list.replaceChildren(...rows.map(item => renderRosterCard(item, register)));
+    if (!rows.length) list.append(builderNode('p', register ? 'V rozpisu zatím nejsou žádné směny.' :
+      'Žádné nadcházející směny. Naplánuj směnu v Rozpisu směn.'));
+  }
+}
+
+function rosterButton(label, action) {
+  const button = builderNode('button', label);
+  button.type = 'button';
+  button.className = 'secondary';
+  button.addEventListener('click', action);
+  return button;
+}
+
+function renderRosterCard({entry,plan,start,end}, register) {
+  const card = builderNode('article', '');
+  card.className = 'roster-card';
+  card.append(builderNode('strong', plan ? builderShiftName(plan) : 'Koncept nedostupný'),
+    builderNode('p', rosterDateLabel.format(new Date(entry.date)) + (plan ? ' · ' + builderTime(start) + ' – ' + builderTime(end) : '')));
+  if (plan) {
+    for (const place of builderShiftDutyPlaces(plan.rides)) card.append(builderNode('p', place));
+  }
+  if (plan && can('builder.view') && can('builder.map') && can('builder.saved')) {
+    card.append(rosterButton('Mapa směny', () => openBuilderMap(plan.rides, plan.depot)));
+  }
+  if (register) {
+    card.append(rosterButton('Odebrat z rozpisu', () => {
+      if (!confirm('Odebrat tuto směnu z rozpisu?')) return;
+      updateRoster(entries => entries.filter(item => item.id !== entry.id));
+    }));
+    return card;
+  }
+  const fleet = builderNode('div', '');
+  fleet.className = 'roster-controls';
+  for (const number of entry.vehicles) fleet.append(rosterButton('Odebrat vůz ' + number, () =>
+    changeRosterVehicle(entry.id, number, false)));
+  if (!entry.vehicles.length) card.append(builderNode('p','Bez přiřazeného vozu'));
+  const selector = builderNode('select', '');
+  selector.setAttribute('aria-label', 'Vyber vůz ke směně');
+  selector.add(new Option('Vyber vůz', ''));
+  for (const vehicle of rosterVehicles) {
+    if (!entry.vehicles.includes(vehicle.number)) selector.add(new Option(vehicle.number + ' · ' + vehicle.type, vehicle.number));
+  }
+  const add = rosterButton('Přiřadit vůz', () => changeRosterVehicle(entry.id, selector.value, true));
+  add.disabled = true;
+  selector.addEventListener('change', () => { add.disabled = !selector.value; });
+  fleet.append(selector, add);
+  if (entry.vehicles.length) fleet.append(rosterButton('Otevřít palubní panel', () => {
+    if (progressState?.state && progressState.state !== 'idle' &&
+        (progressState.plan !== entry.planId || progressState.date !== entry.date)) {
+      rosterStatus().textContent = 'Nejdřív ukonči rozpracovaný výkon v jeho palubním panelu.';
+      return;
+    }
+    rosterEntry = entry;
+    progressAwaitingResume = false;
+    progress('date').value = entry.date;
+    progress('plan').value = entry.planId;
+    progress('vehicle').value = entry.vehicles.includes(progressState?.vehicle) ? progressState.vehicle : entry.vehicles[0];
+    progress('live').textContent = 'Načítám polohu vybraného vozu…';
+    renderProgress();
+    openProgressPanel();
+    progressLive();
+  }));
+  card.append(fleet);
+  return card;
+}
+
+function changeRosterVehicle(id, vehicle, assign) {
+  if (!progressOwner || !can('progress.view') || (assign && !rosterVehicles.some(item => item.number === vehicle))) return;
+  updateRoster(entries => entries.map(entry => entry.id === id ? {...entry,vehicles:assign ?
+    [...new Set([...entry.vehicles,vehicle])] : entry.vehicles.filter(number => number !== vehicle)} : entry));
+}
+
+window.addEventListener('storage', event => {
+  if (progressOwner && event.key === rosterKey(progressOwner) && ['prubeh-smeny','rozpis-smen'].includes(activeView)) renderRoster(true);
+});

@@ -49,9 +49,8 @@
 <main>
   <section id="login" class="login card" aria-labelledby="login-title" hidden>
     <div class="intro">
-      <p class="eyebrow">TRAMVAJE · AUTOBUSY · METRO</p>
-      <h1>Pražská doprava pro každý den.</h1>
-      <p>Vyhledejte linku, prohlédněte si plánovanou trasu a najděte zastávky v pořadí jízdy.</p>
+      <h1>Linky a směny na jednom místě.</h1>
+      <p>Jízdní řády PID, rozpis směn a přehled vozů.</p>
       <div class="motif" aria-hidden="true"><i></i><i></i><i></i><i></i></div>
     </div>
     <form id="login-form">
@@ -70,6 +69,7 @@
     </form>
   </section>
   <section id="dashboard" hidden inert>
+    <div class="workspace-navigation">
     <nav class="sidebar" aria-label="Hlavní navigace">
       <div class="nav-group" role="group" aria-label="Doprava">
         <span class="nav-group-label" aria-hidden="true">Doprava</span>
@@ -77,12 +77,12 @@
         <a href="#koleje" data-view="koleje" data-permission="rail.view"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 3v18m8-18v18M5 6h14M5 12h14M5 18h14"/></svg><span>Kolejové tratě</span></a>
         <a href="#tramvaje" data-view="tramvaje" data-permission="trams.view"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="5" y="5" width="14" height="13" rx="4"/><path d="M5 11h14m-9 4h.01m4 0h.01M10 18l-3 3m7-3 3 3m-7-16 2-2 2 2"/></svg><span>Tramvaje</span></a>
         <a href="https://grapp.spravazeleznic.cz/" target="_blank" rel="noopener noreferrer" data-permission="grapp.open" aria-label="GRAPP (otevře se v nové kartě)"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 4h12v13H6zM6 11h12M9 17l-3 4m9-4 3 4"/></svg><span>GRAPP</span><span class="nav-external" aria-hidden="true">↗</span></a>
+        <a href="https://vzdelavani.dpp.cz/" target="_blank" rel="noopener noreferrer" data-permission="education.open" aria-label="Vzdělávání (otevře se v nové kartě)"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m3 9 9-5 9 5-9 5-9-5Zm4 2v5c3 2 7 2 10 0v-5m4-2v6"/></svg><span>Vzdělávání</span><span class="nav-external" aria-hidden="true">↗</span></a>
       </div>
       <div class="nav-group" role="group" aria-label="Směny">
         <span class="nav-group-label" aria-hidden="true">Směny</span>
         <a href="#tvorba-smeny" data-view="tvorba-smeny" data-permission="builder.view"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="6" width="16" height="15" rx="3"/><path d="M8 3v5m8-5v5M4 10h16m-11 5h6m-3-3v6"/></svg><span>Tvorba směny</span></a>
-      </div>
-      <div class="nav-group" role="group" aria-label="Průběh směny">
+        <a href="#rozpis-smen" data-view="rozpis-smen" data-permission="progress.view"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="5" width="16" height="15" rx="3"/><path d="M8 3v4m8-4v4M4 10h16M8 14h2m4 0h2m-8 3h2"/></svg><span>Rozpis směn</span></a>
         <a href="#prubeh-smeny" data-view="prubeh-smeny" data-permission="progress.view"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="8"/><path d="M12 7v5l3 2"/></svg><span>Průběh směny</span></a>
       </div>
       <div class="nav-group" role="group" aria-label="Účty">
@@ -91,6 +91,21 @@
         <a href="#uzivatele" data-view="uzivatele" data-permission="accounts.view" id="user-accounts-link" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 7a3 3 0 1 1-6 0 3 3 0 0 1 6 0ZM3 20v-1a6 6 0 0 1 12 0v1m1-15a3 3 0 0 1 0 6m2 3a5 5 0 0 1 3 5v1"/></svg><span>Uživatelské účty</span></a>
       </div>
     </nav>
+      <button id="workspace-search" class="secondary" type="button" aria-haspopup="dialog" aria-keyshortcuts="Meta+K Control+K" aria-label="Najít sekci">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="10.5" cy="10.5" r="5.5"/><path d="m15 15 4 4"/></svg>
+        <span>Najít sekci</span>
+      </button>
+    </div>
+    <dialog id="workspace-search-dialog" class="card detail workspace-search-dialog" aria-labelledby="workspace-search-title">
+      <div class="workspace-search-heading">
+        <h2 id="workspace-search-title">Přejít do sekce</h2>
+        <form method="dialog"><button class="secondary">Zavřít</button></form>
+      </div>
+      <label for="workspace-query">Název sekce</label>
+      <input id="workspace-query" type="search" autocomplete="off" autofocus>
+      <ul id="workspace-results"></ul>
+      <p id="workspace-no-results" class="muted" hidden>Žádná odpovídající sekce.</p>
+    </dialog>
     <section id="view-linky" class="dashboard-content" aria-labelledby="lines-title">
       <div class="lines-heading">
         <h1 id="lines-title">Linky a trasy</h1>
@@ -371,16 +386,28 @@
       <nav class="permission-tabs" aria-label="Tvorba směny">
         <button id="builder-new-tab" class="secondary" type="button" aria-pressed="true" data-permission="builder.create">Nová směna</button>
         <button id="builder-saved-tab" class="secondary" type="button" aria-pressed="false" data-permission="builder.saved">Koncepty směn</button>
+        <div class="builder-import-toolbar" data-permission="builder.create" aria-label="Import z obrázku">
+          <details class="builder-import-menu">
+            <summary>Nahrát směnu</summary>
+            <div class="builder-import-options">
+              <button type="button" class="secondary" data-import-source="image" data-import-kind="shift" disabled>Vybrat z galerie</button>
+              <button type="button" class="secondary" data-import-source="camera" data-import-kind="shift" disabled>Vyfotit směnu</button>
+            </div>
+          </details>
+          <details class="builder-import-menu">
+            <summary>Nahrát JŘ</summary>
+            <div class="builder-import-options">
+              <button type="button" class="secondary" data-import-source="camera" data-import-kind="timetable" disabled>Vyfotit JŘ</button>
+              <button type="button" class="secondary" data-import-source="image" data-import-kind="timetable" disabled>Vybrat z galerie</button>
+            </div>
+          </details>
+        </div>
       </nav>
+      <input id="builder-import-image" type="file" hidden accept="image/png,image/jpeg,image/heic,image/heif,.heic,.heif">
+      <input id="builder-import-camera" type="file" hidden accept="image/*" capture="environment">
       <div id="builder-new" class="shift-layout shift-workspace" data-permission="builder.create">
-        <details class="card detail shift-panel builder-image-import">
-          <summary>Import obrázku směny</summary>
-          <div class="builder-photo-actions">
-            <button type="button" class="secondary" id="builder-import-choose" disabled>Vybrat snímek</button>
-            <button type="button" class="secondary" id="builder-import-take" disabled>Vyfotit jízdní řád</button>
-          </div>
-          <input id="builder-import-image" type="file" hidden accept="image/png,image/jpeg,image/heic,image/heif,.heic,.heif">
-          <input id="builder-import-camera" type="file" hidden accept="image/*" capture="environment">
+        <section id="builder-import-panel" class="card detail shift-panel builder-image-import" aria-labelledby="builder-import-title" hidden>
+          <h2 id="builder-import-title">Import z obrázku</h2>
           <p id="builder-import-status" class="status" role="status">Modul importu se nenačetl. U lokálního iDriveru restartuj server a obnov stránku.</p>
           <div id="builder-import-review" hidden>
             <div class="builder-fields">
@@ -392,7 +419,7 @@
             <details><summary>Rozpoznaný text</summary><pre id="builder-import-text"></pre></details>
             <button type="button" id="builder-import-apply" disabled>Převzít do konceptu</button>
           </div>
-        </details>
+        </section>
         <section class="card detail shift-panel" aria-labelledby="builder-setup-title">
           <h2 id="builder-setup-title">Parametry směny</h2>
         <div class="builder-fields">
@@ -402,6 +429,11 @@
           <label>Vozovna<select id="builder-depot"></select></label>
           <label class="builder-code">Palubní kód<output id="builder-code" aria-live="polite">—</output></label>
         </div>
+        <div class="builder-fields">
+          <label>Nástup ve vozovně<select id="builder-duty-start"></select></label>
+          <label>Odstup ve vozovně<select id="builder-duty-end"></select></label>
+        </div>
+        <ul id="builder-duty-places" class="builder-duty-places" hidden></ul>
         <ul id="builder-line-variants" class="builder-line-variants" aria-label="Trasy výchozí linky" hidden></ul>
         <details id="builder-alerts" class="plan-settings">
           <summary id="builder-alerts-title">Výluky a změny provozu</summary>
@@ -476,14 +508,37 @@
         <h2 id="builder-map-title">Mapa průběhu směny</h2>
         <button id="builder-map-close" class="secondary" type="button" autofocus>Zavřít</button>
       </div>
+      <section id="builder-map-duty" class="builder-map-duty" aria-label="Místa nástupu a odstupu" hidden>
+        <ul id="builder-map-duty-list"></ul>
+      </section>
       <div id="builder-map" role="region" aria-label="Mapa jízd směny"></div>
       <ol id="builder-map-rides" class="builder-map-rides" aria-label="Všechny jízdy a přestávky směny"></ol>
       <p id="builder-map-status" class="status" role="status"></p>
       <p class="data-credit">Trasa a vzdálenost jsou odhadnuté se zohledněním značeného směru jízdy z <a href="https://www.openstreetmap.org/copyright">kolejí OpenStreetMap</a>. Zastávky podle <a href="https://pid.cz/o-systemu/opendata/">otevřených dat PID</a>. Žluté body označují BP.</p>
     </dialog>
+    <section id="view-rozpis-smen" class="dashboard-content" aria-labelledby="roster-title" hidden>
+      <div class="heading"><h1 id="roster-title">Rozpis směn</h1></div>
+      <section id="progress-register" class="card detail" aria-labelledby="progress-register-title">
+        <h2 id="progress-register-title">Naplánovat směnu</h2>
+        <div class="roster-form">
+          <label>Datum směny<input id="progress-register-date" type="date"></label>
+          <label>Koncept směny<select id="progress-register-plan"></select></label>
+          <button type="button" id="progress-register-add" disabled>Přidat do rozpisu</button>
+        </div>
+        <p class="data-credit">Rozpis a přiřazené vozy se ukládají do tohoto prohlížeče.</p>
+        <div id="progress-register-list" class="roster-list"></div>
+      </section>
+      <p id="progress-register-status" class="status" role="status"></p>
+    </section>
     <section id="view-prubeh-smeny" class="dashboard-content" aria-labelledby="progress-title" hidden>
       <div class="heading"><h1 id="progress-title">Průběh směny</h1></div>
-      <div class="shift-layout shift-run-workspace">
+      <section id="progress-upcoming" class="card detail" aria-labelledby="progress-upcoming-title">
+        <h2 id="progress-upcoming-title">Nadcházející směny</h2>
+        <button type="button" id="progress-resume" hidden disabled>Pokračovat v rozpracovaném výkonu</button>
+        <div id="progress-upcoming-list" class="roster-list"></div>
+      </section>
+      <p id="progress-roster-status" class="status" role="status"></p>
+      <div hidden>
         <section class="card detail shift-panel" aria-labelledby="progress-settings-title">
           <h2 id="progress-settings-title">Směna a vozidlo</h2>
         <div class="builder-fields">
@@ -492,7 +547,6 @@
           <label>Tramvaj<select id="progress-vehicle"></select></label>
         </div>
           <div class="shift-start-actions">
-            <button type="button" id="progress-resume" hidden disabled>Pokračovat v rozpracovaném výkonu</button>
             <button type="button" class="secondary" id="progress-panel-open" disabled>Otevřít palubní panel</button>
           </div>
         </section>

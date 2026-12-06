@@ -1,5 +1,76 @@
 const builderDepots = ['Hloubětín', 'Kobylisy', 'Motol', 'Pankrác', 'Strašnice', 'Střešovice',
   'Vokovice', 'Žižkov', 'Ústřední dílny DP'];
+const builderDepotCodes = ['HL', 'KO', 'MO', 'PA', 'SA', 'SE', 'VO', 'ŽI', 'ÚDDP'];
+const builderDepotAddresses = [
+  'Kbelská 102/21, 198 00 Praha 9 – Hloubětín, Česko',
+  'Horňátecká 701/23, 182 00 Praha 8 – Kobylisy, Česko',
+  'Plzeňská 102/217, 150 00 Praha 5 – Motol, Česko',
+  'náměstí Hrdinů 725/13, 140 00 Praha 4 – Nusle, Česko',
+  '50.0759864 N, 14.4892878 E',
+  'Patočkova 460/4, 162 00 Praha 6 – Střešovice, Česko',
+  'José Martího 258/41, 162 00 Praha 6 – Veleslavín, Česko',
+  'Biskupcova 2905/54, 130 00 Praha 3 – Žižkov, Česko',
+  'U vozovny 658/8, 108 00 Praha 10 – Malešice, Česko',
+];
+function builderShiftName({line, order}) {
+  return line + '/' + String(order).replace(/^0+(?=\d)/, '');
+}
+function builderDepotLabel(name) {
+  const code = builderDepotCodes[builderDepots.indexOf(name)];
+  return code ? name + ' (' + code + ')' : name;
+}
+function builderDepotEvents(text) {
+  const matches = normalize(text).matchAll(/\b(nastup|odstup)\s*[:/·-]?\s*(uddp|hl|ko|mo|pa|sa|se|vo|zi)\b/g);
+  return [...matches].map(([, action, code]) => {
+    const index = builderDepotCodes.findIndex(value => normalize(value) === code);
+    const label = action === 'nastup' ? 'Nástup' : 'Odstup';
+    const depot = builderDepots[index];
+    return {key: label + ' ' + builderDepotCodes[index],
+      description: label + ' · ' + builderDepotLabel(depot) + ' · ' + builderDepotAddresses[index]};
+  });
+}
+const builderDutyNotePrefix = 'Místo výkonu: ';
+function builderShiftDutyPlaces(rides) {
+  const sources = rides.flatMap(ride => [...ride.stops.map(([name]) => name), ...(ride.notes || [])]);
+  const chosen = sources.filter(text => text.startsWith(builderDutyNotePrefix)).flatMap(builderDepotEvents);
+  const overridden = new Set(chosen.map(event => event.key.split(' ')[0]));
+  const detected = sources.filter(text => !text.startsWith(builderDutyNotePrefix)).flatMap(builderDepotEvents)
+    .filter(event => !overridden.has(event.key.split(' ')[0]));
+  return [...new Set([...chosen, ...detected].map(event => event.description))];
+}
+function builderRidesWithDutyPlaces(rides) {
+  const updated = rides.map(ride => ({...ride, notes: (ride.notes || []).filter(note => !note.startsWith(builderDutyNotePrefix))}));
+  for (const [field, label] of [['duty-start','Nástup'], ['duty-end','Odstup']]) {
+    const code = builder(field).value;
+    if (!code) continue;
+    const target = updated.find(ride => ride.notes.length < 12);
+    if (!target) throw new Error('V konceptu už není místo pro další poznámky k nástupu nebo odstupu.');
+    target.notes.push(builderDutyNotePrefix + label + ' ' + code);
+  }
+  return updated;
+}
+function builderLoadDutyPlaces(rides = []) {
+  const notes = rides.flatMap(ride => ride.notes || []).filter(note => note.startsWith(builderDutyNotePrefix));
+  for (const [field, label] of [['duty-start','Nástup'], ['duty-end','Odstup']]) {
+    const key = notes.flatMap(builderDepotEvents).find(event => event.key.startsWith(label + ' '))?.key;
+    builder(field).value = key ? key.split(' ')[1] : '';
+  }
+}
+function renderBuilderDutyPlaces() {
+  const list = builder('duty-places');
+  const selected = [['duty-start','Nástup'], ['duty-end','Odstup']].flatMap(([field,label]) =>
+    builder(field).value ? [builderDutyNotePrefix + label + ' ' + builder(field).value] : []);
+  const rides = builderRides.map(ride => ({...ride,notes:(ride.notes || []).filter(note => !note.startsWith(builderDutyNotePrefix))}));
+  const places = builderShiftDutyPlaces([...rides,{stops:[],notes:selected}]);
+  list.replaceChildren(...places.map(place => builderNode('li', place)));
+  list.hidden = !places.length;
+}
+function builderDutyPlace(text) {
+  text = text.startsWith(builderDutyNotePrefix) ? text.slice(builderDutyNotePrefix.length) : text;
+  const event = builderDepotEvents(text)[0];
+  return event && normalize(text.trim()).replace(/[:/·-]/g, ' ').replace(/\s+/g,' ') === normalize(event.key)
+    ? event.description : text;
+}
 const builderKinds = {pid: 'Spoj PID', out: 'Výjezd z vozovny', in: 'Zátah do vozovny', manual: 'Manipulační jízda', import: 'Import z obrázku'};
 const builder = key => byId('builder-' + key);
 let builderRides = [], builderTrips = [], builderRequest = 0, builderTripRequest = 0, builderSavedRequest = 0;
@@ -47,7 +118,12 @@ function updateBuilderCode() {
     (depot === builderDepots[8] ? 'Kód vozovny nezadán' : '—');
 }
 builderOptions('depot', 'Vyber vozovnu', builderDepots.map((name, index) =>
-  new Option(index < 8 ? (index + 1) + ' · ' + name : name, name)));
+  new Option(index < 8 ? (index + 1) + ' · ' + builderDepotLabel(name) : builderDepotLabel(name), name)));
+for (const field of ['duty-start','duty-end']) {
+  builderOptions(field, 'Podle údajů směny', builderDepots.map((name,index) =>
+    new Option(builderDepotLabel(name), builderDepotCodes[index])));
+  builder(field).addEventListener('change', renderBuilderDutyPlaces);
+}
 builder('depot').addEventListener('change', updateBuilderCode);
 builder('order').addEventListener('input', updateBuilderCode);
 
@@ -372,13 +448,14 @@ function builderJourney(ride, previous) {
   summary.append(route, meta);
   details.append(summary);
   const stops = document.createElement('ol');
-  for (const [name, time] of ride.stops) stops.append(builderNode('li', time === null ? name : builderTime(time) + ' · ' + name));
+  for (const [name, time] of ride.stops) stops.append(builderNode('li', time === null ? builderDutyPlace(name) : builderTime(time) + ' · ' + builderDutyPlace(name)));
   details.append(stops);
-  for (const note of ride.notes || []) details.append(builderNode('p', note));
+  for (const note of ride.notes || []) details.append(builderNode('p', builderDutyPlace(note)));
   block.append(details);
   return block;
 }
 function renderBuilderRides() {
+  renderBuilderDutyPlaces();
   const list = builder('rides');
   list.replaceChildren(...builderRides.map((ride, index) => {
     const row = builderNode('li', '');
@@ -453,10 +530,11 @@ builder('save').addEventListener('click', async () => {
   try {
     await api('shift-builder' + (builderEditing ? '?' + new URLSearchParams({id: builderEditing}) : ''), {method: builderEditing ? 'PUT' : 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({
       line: builderLine('main-line') || builderConceptLine, order: builder('order').value.trim(),
-      depot: builder('depot').value, rides: builderRides,
+      depot: builder('depot').value, rides: builderRidesWithDutyPlaces(builderRides),
     })});
     if (sessionProfile !== owner) return;
     builderRides = [];
+    builderLoadDutyPlaces();
     renderBuilderRides();
     builderDepartureOptions();
     builderConceptMode(undefined);
@@ -485,16 +563,17 @@ async function loadBuilderSaved(offset = 0) {
       card.className = 'builder-saved-card';
       const summary = builderNode('summary', '');
       const first = plan.rides[0].stops[0], last = plan.rides.at(-1).stops.at(-1);
-      summary.append(builderNode('strong', 'Linka ' + plan.line),
-        builderNode('span', plan.depot + ' · Pořadí ' + plan.order),
+      summary.append(builderNode('strong', builderShiftName(plan)),
+        builderNode('span', builderDepotLabel(plan.depot)),
         builderNode('span', builderTime(first[1]) + ' – ' + builderTime(last[1]) + ' · Počet jízd: ' + plan.rides.length));
+      for (const place of builderShiftDutyPlaces(plan.rides)) summary.append(builderNode('span', place));
       card.append(summary);
       for (const [index, ride] of plan.rides.entries()) card.append(builderJourney(ride, plan.rides[index - 1]));
       if (can('builder.map')) {
         const mapButton = builderNode('button', 'Zobrazit mapu');
         mapButton.type = 'button';
         mapButton.className = 'secondary';
-        mapButton.addEventListener('click', () => openBuilderMap(plan.rides));
+        mapButton.addEventListener('click', () => openBuilderMap(plan.rides, plan.depot));
         card.append(mapButton);
       }
       const actions = builderNode('div', '');
@@ -543,6 +622,7 @@ function openBuilderConcept(plan, id) {
   builder('ride-order').value = '';
   builder('bp').checked = false;
   builderRides = structuredClone(plan.rides);
+  builderLoadDutyPlaces(builderRides);
   builder('kind').value = 'pid';
   builder('kind').dispatchEvent(new Event('change'));
   updateBuilderCode();
@@ -576,6 +656,7 @@ document.addEventListener('idriver:logout', () => {
   builderConceptMode(undefined);
   builderConceptLine = '';
   builderRides = [];
+  builderLoadDutyPlaces();
   builderTrips = [];
   builder('saved-list').replaceChildren();
   for (const key of ['date', 'order', 'ride-order', 'depot', 'waypoints', 'time-start', 'time-end']) builder(key).value = '';
@@ -591,11 +672,55 @@ document.addEventListener('idriver:logout', () => {
 const builderMapDialog = builder('map-dialog');
 let builderMap, builderMapRequest = 0;
 const builderPalette = ['#1667ad', '#ae2868', '#167452', '#833ea7', '#a04717'];
+// Tram entrance at the southwest side of the depot (OpenStreetMap node 282802901).
+const builderDepotRailAccess = {HL: [50.1073857, 14.5291415]};
 
-async function openBuilderMap(rides) {
+function builderMapDutyStops(rides) {
+  const events = rides.flatMap(ride => [...ride.stops.map(([name]) => name), ...(ride.notes || [])]);
+  const chosen = events.filter(text => text.startsWith(builderDutyNotePrefix)).flatMap(builderDepotEvents);
+  const detected = events.flatMap(builderDepotEvents);
+  const start = chosen.find(event => event.key.startsWith('Nástup ')) || detected.find(event => event.key.startsWith('Nástup '));
+  const end = chosen.find(event => event.key.startsWith('Odstup ')) || detected.findLast(event => event.key.startsWith('Odstup '));
+  return rides.map((ride, index) => {
+    const stops = ride.stops.slice();
+    if (index === 0 && start) {
+      if (builderDepotEvents(stops[0][0]).some(event => event.key.startsWith('Nástup '))) {
+        stops[0] = [start.key, stops[0][1]];
+      } else {
+        stops.unshift([start.key, null]);
+      }
+    }
+    if (index === rides.length - 1 && end) {
+      if (builderDepotEvents(stops.at(-1)[0]).some(event => event.key.startsWith('Odstup '))) {
+        stops[stops.length - 1] = [end.key, stops.at(-1)[1]];
+      } else {
+        stops.push([end.key, null]);
+      }
+    }
+    return stops;
+  });
+}
+
+function builderMapStopName(name) {
+  if (builderDutyPlace(name) !== name || /^vrata\b/.test(normalize(name))) return '';
+  const stop = name.trim().replace(/\s+(?:DC|ZC)\s*$/i, '').replace(/\s*\/\s*/g, '/');
+  const key = normalize(stop);
+  if (/^palmovka(?:\/|\s*\()(?:(?:ul\.\s*)?(?:na\s+)?zertv(?:y|ach))\)?$/.test(key)) return 'Palmovka/Na Žertvách';
+  if (/^palmovka(?:\/|\s*\()(?:ul\.\s*)?zenklov[ay]\)?$/.test(key)) return 'Palmovka/Zenklova';
+  return stop;
+}
+
+async function openBuilderMap(rides, depot) {
   if (!rides.length || !can('builder.map')) return;
   const status = builder('map-status');
   const request = ++builderMapRequest;
+  const places = builderShiftDutyPlaces(rides);
+  const depotIndex = builderDepots.indexOf(depot);
+  if (!places.length && depotIndex >= 0) {
+    places.push('Vozovna směny · ' + builderDepotLabel(depot) + ' · ' + builderDepotAddresses[depotIndex]);
+  }
+  builder('map-duty-list').replaceChildren(...places.map(place => builderNode('li', place)));
+  builder('map-duty').hidden = !places.length;
   builderMapDialog.showModal();
   status.textContent = 'Načítám mapu…';
   const rideLayers = [];
@@ -624,7 +749,8 @@ async function openBuilderMap(rides) {
     if (!window.L) throw new Error('Mapovou knihovnu se nepodařilo načíst.');
     builderMap = L.map('builder-map', {zoomControl: false}).setView([50.08, 14.43], 12);
     addPragueBasemap(builderMap, true);
-    const names = [...new Set(rides.flatMap(ride => ride.stops.map(([name]) => name)))];
+    const routeStops = builderMapDutyStops(rides);
+    const names = [...new Set(routeStops.flatMap(stops => stops.map(([name]) => builderMapStopName(name))).filter(Boolean))];
     const [{positions}, {tracks, directions}] = await Promise.all([
       api('shift-builder-map', {method: 'POST', headers: {'Content-Type': 'application/json'},
         body: JSON.stringify({stops: names})}),
@@ -649,7 +775,7 @@ async function openBuilderMap(rides) {
       return start && end ? connectedRailPath(graph, start, end) : null;
     }
     const formatDistance = meters => (meters / 1000).toLocaleString('cs-CZ', {maximumFractionDigits: 2}) + ' km';
-    let totalMeters = 0, missingSegments = 0;
+    let totalMeters = 0, missingSegments = 0, drawableSegments = 0, depotSegments = 0;
     function mark(point, text, color, radius) {
       L.circleMarker(point, {radius, color: '#fff', weight: 2, fillColor: color, fillOpacity: 1})
         .addTo(builderMap).bindPopup(builderNode('span', text));
@@ -661,30 +787,40 @@ async function openBuilderMap(rides) {
       const identity = [index + 1 + '. jízda', builderKinds[ride.kind], ride.line && 'Linka ' + ride.line,
         'Pořadí ' + ride.order].filter(Boolean).join(' · ');
       let previous, rideMeters = 0, unmapped = 0;
-      for (const [name, time] of ride.stops) {
-        const point = Object.hasOwn(positions, name) ? positions[name] : null;
+      for (const [name, time] of routeStops[index]) {
+        const duty = builderDepotEvents(name)[0];
+        const stopName = duty ? duty.key : builderMapStopName(name);
+        if (!stopName) {
+          previous = undefined;
+          continue;
+        }
+        const point = duty ? builderDepotRailAccess[duty.key.split(' ')[1]] :
+          Object.hasOwn(positions, stopName) ? positions[stopName] : null;
         if (point) {
           points.push(point);
           layer.points.push(point);
-          mark(point, [identity, name, time !== null && builderTime(time)].filter(Boolean).join(' · '), color, 5);
+          if (!duty) mark(point, [identity, stopName, time !== null && builderTime(time)].filter(Boolean).join(' · '), color, 5);
         }
         if (previous) {
-          const samePoint = previous.name === name;
+          const samePoint = previous.name === stopName;
           const path = samePoint ? null : directionalPath(previous.point, point);
           if (path) {
             for (let i = 1; i < path.length; i++) rideMeters += builderMap.distance(path[i - 1], path[i]);
             layer.points.push(...path);
-            layer.lines.push(L.polyline(path, {color, weight: 5}).addTo(builderMap)
-              .bindTooltip(builderNode('span', identity)));
+            const depotSegment = duty || previous.duty;
+            if (depotSegment) depotSegments++;
+            layer.lines.push(L.polyline(path, {color, weight: 5, dashArray: depotSegment ? '8 6' : null}).addTo(builderMap)
+              .bindTooltip(builderNode('span', depotSegment ? 'Odhad spojení po kolejích · ' + stopName : identity)));
           } else if (!samePoint) {
             unmapped++;
           }
         }
-        previous = {name, point};
+        previous = {name: stopName, point, duty};
       }
       totalMeters += rideMeters;
       missingSegments += unmapped;
-      const distance = builderNode('p', unmapped ?
+      drawableSegments += layer.lines.length;
+      const distance = builderNode('p', !layer.lines.length ? 'Délku trasy nelze určit.' : unmapped ?
         formatDistance(rideMeters) + ' doložených · ' + unmapped + ' úseků bez spojení po kolejích' : formatDistance(rideMeters));
       cards[index].append(distance);
       cards[index].querySelector('button').disabled = !layer.points.length;
@@ -693,18 +829,28 @@ async function openBuilderMap(rides) {
         const [end, from] = rides[index - 1].stops.at(-1), [start, to] = ride.stops[0];
         const description = 'BP · ' + builderTime(from) + '–' + builderTime(to);
         for (const name of new Set([end, start])) {
-          if (Object.hasOwn(positions, name)) mark(positions[name], description + ' · ' + name, '#edbb31', 9);
+          const stopName = builderMapStopName(name);
+          if (Object.hasOwn(positions, stopName)) mark(positions[stopName], description + ' · ' + stopName, '#edbb31', 9);
         }
       }
     }
     if (points.length) builderMap.fitBounds(L.latLngBounds(points), {padding: [24, 24], maxZoom: 16});
-    status.textContent = 'Celkem po kolejích · ' + formatDistance(totalMeters) +
-      (missingSegments ? ' · neúplné, chybí ' + missingSegments + ' úseků' : '');
+    status.textContent = drawableSegments ? 'Celkem po kolejích · ' + formatDistance(totalMeters) +
+      (missingSegments ? ' · neúplné, chybí ' + missingSegments + ' úseků' : '') +
+      (depotSegments ? ' · Čárkovaně je odhad napojení vozovny.' : '') :
+      points.length ? 'Zobrazené jsou dostupné zastávky. Pro vykreslení trasy chybí jízdní úseky s navazujícími zastávkami.' :
+      'Pro tuto směnu nejsou k dispozici zastávky se souřadnicemi pro vykreslení trasy.';
   } catch (error) {
     if (request === builderMapRequest) status.textContent = error.message;
   }
 }
-builder('map-open').addEventListener('click', () => openBuilderMap(builderRides));
+builder('map-open').addEventListener('click', () => {
+  try {
+    openBuilderMap(builderRidesWithDutyPlaces(builderRides), builder('depot').value);
+  } catch (error) {
+    builderStatus.textContent = error.message;
+  }
+});
 builder('map-close').addEventListener('click', () => builderMapDialog.close());
 builderMapDialog.addEventListener('close', () => {
   ++builderMapRequest;

@@ -237,6 +237,48 @@ function requestedView() {
   return available.find(link => link.dataset.view === requested)?.dataset.view
     || available[0]?.dataset.view || 'no-access';
 }
+const workspaceSearch = byId('workspace-search-dialog');
+const workspaceQuery = byId('workspace-query');
+function filterWorkspace() {
+  const filter = normalize(workspaceQuery.value.trim());
+  const links = [...document.querySelectorAll('.workspace-navigation .sidebar a')].filter(link =>
+    !link.hidden && can(link.dataset.permission) &&
+    normalize(link.querySelector('span').textContent).includes(filter));
+  byId('workspace-results').replaceChildren(...links.map(link => {
+    const row = document.createElement('li');
+    const result = link.cloneNode(true);
+    result.removeAttribute('id');
+    result.addEventListener('click', () => workspaceSearch.close());
+    row.append(result);
+    return row;
+  }));
+  byId('workspace-no-results').hidden = links.length > 0;
+}
+function openWorkspaceSearch() {
+  if (!sessionProfile || workspaceSearch.open || document.querySelector('dialog[open]')) return;
+  workspaceQuery.value = '';
+  filterWorkspace();
+  workspaceSearch.showModal();
+  workspaceQuery.focus();
+}
+byId('workspace-search').addEventListener('click', openWorkspaceSearch);
+workspaceQuery.addEventListener('input', filterWorkspace);
+workspaceQuery.addEventListener('keydown', event => {
+  if (event.key !== 'Enter') return;
+  event.preventDefault();
+  byId('workspace-results').querySelector('a')?.click();
+});
+document.addEventListener('keydown', event => {
+  if (!sessionProfile || !(event.metaKey || event.ctrlKey) || event.key.toLowerCase() !== 'k') return;
+  if (document.querySelector('dialog[open]') && !workspaceSearch.open) return;
+  event.preventDefault();
+  if (workspaceSearch.open) workspaceSearch.close();
+  else openWorkspaceSearch();
+});
+document.addEventListener('idriver:logout', () => {
+  if (workspaceSearch.open) workspaceSearch.close();
+});
+
 function displayView(view) {
   const root = view === 'opravneni' ? 'uzivatele' : view;
   byId('view-no-access').hidden = root !== 'no-access';

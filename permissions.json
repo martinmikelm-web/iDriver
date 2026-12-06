@@ -3,6 +3,7 @@
   {"key":"auth.retry", "group":"Aplikace", "label":"Zkusit ověření přihlášení znovu", "access":"all"},
   {"key":"auth.logout", "group":"Aplikace", "label":"Odhlásit se", "access":"all"},
   {"key":"grapp.open", "group":"Aplikace", "label":"Otevřít GRAPP Správy železnic", "defaults":["employee"]},
+  {"key":"education.open", "group":"Aplikace", "label":"Otevřít portál Vzdělávání DPP", "defaults":["employee"]},
   {"key":"profile.view", "group":"Aplikace", "label":"Otevřít Můj účet", "defaults":["employee","user"]},
   {"key":"presence.self", "group":"Aplikace", "label":"Zobrazovat stav Online / Offline", "defaults":["employee","user"]},
   {"key":"lines.view", "group":"Linky a trasy", "label":"Otevřít Linky a trasy a zobrazit seznam", "defaults":["employee","user"]},

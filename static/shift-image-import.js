@@ -16,7 +16,7 @@ function readOcrShifts(text) {
         day = undefined;
         continue;
       }
-      day = {service_date: serviceDate, status: 'work', segments: [], note: '', reported: null};
+      day = {service_date: serviceDate, status: 'work', segments: [], metadata: [], note: '', reported: null};
       drafts.push(day);
       if (pending && (rosterSafety.test(normalize(pending)) || rosterBreak.test(normalize(pending)))) {
         drafts.at(-2).incomplete = true;
@@ -26,6 +26,9 @@ function readOcrShifts(text) {
     }
     if (!day || !line) continue;
     const label = normalize(line);
+    for (const {key} of builderDepotEvents(line)) {
+      if (!day.metadata.includes(key)) day.metadata.push(key);
+    }
     if (/^zacvicujici\s+ridic\b/.test(label)) continue;
     if (/\bdovolena\b/.test(label)) day.status = 'leave';
     else if (/\bvolno\b/.test(label)) day.status = 'off';
@@ -114,6 +117,7 @@ function readPrintedRoster(text, boxes, date) {
   const reliefPlace = relief && cleanStop(relief.text.replace(/^.*?:\s*/, '').split(/\s+sm[eěë]r\s+/i)[0].replace(cellClock, '').trim());
   const pullIn = observations.find(box => /^zatazeni\s*\(m\)/.test(normalize(box.text)));
   const metadata = [
+    ...new Set(builderDepotEvents(text).map(event => event.key)),
     vehicle && 'Typ vozu ' + vehicle[1] + (vehicle[2] ? ' · garantovaný nízkopodlažní spoj (G)' : ''),
     radio && `KGX ${radio[1]}${radio[2]}/${radio[3]} · řidič tramvaje ${radio[1]}, linka ${radio[2]}, pořadí ${radio[3].padStart(2, '0')} · dispečink KGX5`,
     validFrom && 'Platí od ' + validFrom,
@@ -210,7 +214,7 @@ function showImageDraft() {
   const draft = imageDrafts[Number(importField('day').value)];
   const list = importField('rows');
   list.replaceChildren();
-  importField('metadata').replaceChildren(...(draft?.metadata || []).map(note => builderNode('p', note)));
+  importField('metadata').replaceChildren(...(draft?.metadata || []).map(note => builderNode('p', builderDutyPlace(note))));
   importField('depot').value = draft?.depot || '';
   importField('apply').disabled = !draft?.segments.some(part => part.kind === 'work');
   if (!draft) return;
@@ -243,7 +247,7 @@ function showImageDraft() {
       if (part.bp) row.append(builderNode('p', 'Bezpečnostní přestávka před jízdou'));
       details.append(builderNode('summary', part.manipulation ? 'Manipulační zatažení (M)' : 'Zastávky a poznámky'));
       for (const [name, time] of part.stops) details.append(builderNode('div', builderTime(time) + ' · ' + name));
-      for (const note of part.rideNotes) details.append(builderNode('p', note));
+      for (const note of part.rideNotes) details.append(builderNode('p', builderDutyPlace(note)));
       row.append(details);
     }
     list.append(row);
@@ -252,16 +256,20 @@ function showImageDraft() {
     'Datum se nepodařilo rozpoznat. Použije se datum z formuláře.';
 }
 importField('day').addEventListener('change', showImageDraft);
-const imageSources = [['choose', 'image'], ['take', 'camera']];
+const importActions = [...document.querySelectorAll('[data-import-source]')];
+const importMenus = [...document.querySelectorAll('.builder-import-menu')];
 function setImageImportBusy(busy) {
-  for (const [action] of imageSources) importField(action).disabled = busy;
+  for (const action of importActions) action.disabled = busy;
 }
 
 async function importShiftImage(event) {
   const input = event.currentTarget;
   const file = input.files[0];
   input.value = '';
-  if (!file || importField('choose').disabled || !can('builder.create')) return;
+  if (!file || importActions[0].disabled || !can('builder.create')) return;
+  showBuilderTab(false);
+  importField('panel').hidden = false;
+  importField('title').textContent = input.dataset.kind === 'timetable' ? 'Import jízdního řádu' : 'Import směny';
   if ((!['image/png','image/jpeg','image/heic','image/heif'].includes(file.type) && !/\.(?:jpe?g|png|hei[cf])$/i.test(file.name)) || file.size > 15 * 1024 * 1024) {
     importField('status').textContent = 'Vyber PNG, JPEG nebo HEIC do 15 MB.';
     return;
@@ -334,6 +342,8 @@ importField('apply').addEventListener('click', () => {
     const previous = builderRides;
     builderRides = [];
     try { appendBuilderRides(imported); } catch (error) {builderRides=previous; throw error;}
+    builderLoadDutyPlaces();
+    renderBuilderDutyPlaces();
     builderConceptLine = imported[0].line;
     builder('order').value = imported[0].order;
     if (importField('depot').value) builder('depot').value = importField('depot').value;
@@ -347,17 +357,37 @@ importField('apply').addEventListener('click', () => {
     importField('status').textContent = error.message;
   }
 });
-for (const name of builderDepots) importField('depot').add(new Option(name,name));
+for (const name of builderDepots) importField('depot').add(new Option(builderDepotLabel(name),name));
 importField('status').textContent = '';
-for (const [action, source] of imageSources) {
-  importField(action).addEventListener('click', () => {
-    if (can('builder.create')) importField(source).click();
+for (const action of importActions) {
+  action.addEventListener('click', () => {
+    if (!can('builder.create')) return;
+    const input = importField(action.dataset.importSource);
+    input.dataset.kind = action.dataset.importKind;
+    action.closest('details').open = false;
+    input.click();
   });
-  importField(source).addEventListener('change', importShiftImage);
 }
+for (const source of ['image', 'camera']) importField(source).addEventListener('change', importShiftImage);
+for (const menu of importMenus) {
+  const summary = menu.querySelector('summary');
+  summary.addEventListener('click', () => {
+    for (const other of importMenus) if (other !== menu) other.open = false;
+  });
+  menu.addEventListener('keydown', event => {
+    if (event.key !== 'Escape' || !menu.open) return;
+    menu.open = false;
+    summary.focus();
+  });
+}
+document.addEventListener('click', event => {
+  for (const menu of importMenus) if (!menu.contains(event.target)) menu.open = false;
+});
 setImageImportBusy(false);
 document.addEventListener('idriver:logout', () => {
   imageGeneration++;
+  for (const menu of importMenus) menu.open = false;
+  importField('panel').hidden = true;
   setImageImportBusy(false);
   imageDrafts = [];
   importOwner = undefined;
