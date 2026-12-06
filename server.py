@@ -1,3 +1,4 @@
+from html import escape
 import hashlib
 import hmac
 import json
@@ -36,7 +37,8 @@ if local_config.is_file():
     for line in local_config.read_text(encoding='utf-8').splitlines():
         key, _, value = line.partition('=')
         key = key.strip()
-        if key in ('SUPABASE_URL', 'SUPABASE_PUBLISHABLE_KEY', 'SUPABASE_SECRET_KEY', 'GOLEMIO_API_KEY', 'IDRIVER_MAINTENANCE'):
+        if key in ('SUPABASE_URL', 'SUPABASE_PUBLISHABLE_KEY', 'SUPABASE_SECRET_KEY', 'GOLEMIO_API_KEY', 'IDRIVER_MAINTENANCE',
+                   'IDRIVER_MAINTENANCE_EMAIL'):
             os.environ.setdefault(key, value.strip())
 
 SUPABASE_URL = os.getenv('SUPABASE_URL', '').rstrip('/')
@@ -313,8 +315,15 @@ def application(environ, start):
             return reply(start, '200 OK', (STATIC / path[1:]).read_bytes(), mime)
         if path.startswith('/api/'):
             return send('503 Service Unavailable', {'error': 'Aplikace je ve vývoji.'})
-        page = (STATIC / 'maintenance.html').read_bytes() if method == 'GET' else b''
-        return reply(start, '503 Service Unavailable', page, 'text/html; charset=utf-8')
+        page = ''
+        if method == 'GET':
+            page = (STATIC / 'maintenance.html').read_text(encoding='utf-8')
+            email = os.getenv('IDRIVER_MAINTENANCE_EMAIL', '').strip()
+            contact = ('Kontaktní e-mail zde zveřejníme, jakmile bude k dispozici.')
+            if re.fullmatch(r'[A-Za-z0-9._+%-]+@[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)+', email):
+                contact = f'<a class="maintenance-contact" href="mailto:{escape(email)}">{escape(email)}</a>'
+            page = page.replace('<!-- maintenance-contact -->', contact)
+        return reply(start, '503 Service Unavailable', page.encode('utf-8'), 'text/html; charset=utf-8')
 
     assets = {'/': ('index.html', 'text/html'), '/style.css': ('style.css', 'text/css'),
               '/app.js': ('app.js', 'text/javascript'), '/logo.svg': ('logo.svg', 'image/svg+xml')}
