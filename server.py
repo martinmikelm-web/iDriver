@@ -319,9 +319,9 @@ def application(environ, start):
         if method == 'GET':
             page = (STATIC / 'maintenance.html').read_text(encoding='utf-8')
             email = os.getenv('IDRIVER_MAINTENANCE_EMAIL', '').strip()
-            contact = ('Kontaktní e-mail zde zveřejníme, jakmile bude k dispozici.')
-            if re.fullmatch(r'[A-Za-z0-9._+%-]+@[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)+', email):
-                contact = f'<a class="maintenance-contact" href="mailto:{escape(email)}">{escape(email)}</a>'
+            if not re.fullmatch(r'[A-Za-z0-9._+%-]+@[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)+', email):
+                email = 'mikel.martin@outlook.cz'
+            contact = f'<a class="maintenance-contact" href="mailto:{escape(email)}">{escape(email)}</a>'
             page = page.replace('<!-- maintenance-contact -->', contact)
         return reply(start, '503 Service Unavailable', page.encode('utf-8'), 'text/html; charset=utf-8')
 
