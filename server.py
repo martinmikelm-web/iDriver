@@ -284,13 +284,22 @@ def application(environ, start):
     def send(status, body, headers=()):
         return reply(start, status, body, headers=headers)
 
+    if method == 'GET' and path == '/health':
+        return send('200 OK', {'status': 'ok'})
+    if os.getenv('IDRIVER_MAINTENANCE') == '1':
+        if method == 'GET' and path in ('/style.css', '/logo.svg'):
+            mime = 'text/css' if path == '/style.css' else 'image/svg+xml'
+            return reply(start, '200 OK', (STATIC / path[1:]).read_bytes(), mime)
+        if path.startswith('/api/'):
+            return send('503 Service Unavailable', {'error': 'Aplikace je ve vývoji.'})
+        page = (STATIC / 'maintenance.html').read_bytes() if method == 'GET' else b''
+        return reply(start, '503 Service Unavailable', page, 'text/html; charset=utf-8')
+
     assets = {'/': ('index.html', 'text/html'), '/style.css': ('style.css', 'text/css'),
               '/app.js': ('app.js', 'text/javascript'), '/shifts.js': ('shifts.js', 'text/javascript'), '/logo.svg': ('logo.svg', 'image/svg+xml')}
     if method == 'GET' and path in assets:
         filename, mime = assets[path]
         return reply(start, '200 OK', (STATIC / filename).read_bytes(), mime + '; charset=utf-8')
-    if method == 'GET' and path == '/health':
-        return send('200 OK', {'status': 'ok'})
     if method == 'GET' and path == '/api/config':
         return send('200 OK', {'configured': bool(AUTH_KEY and AUTH_URL.startswith('https://'))})
     if method == 'POST' and path == '/api/logout':

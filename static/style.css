@@ -478,3 +478,8 @@ body:is(.is-signed-in,.is-restoring) > main{padding-block:clamp(16px,3vw,34px)}
   .dashboard-content :is(.shift-week button,.route){border-radius:12px}
   #profile :is(dt,dd){padding:8px;font-size:.86rem}
 }
+
+.maintenance-page main{display:grid;place-items:center}
+.maintenance-page .card{width:min(100%,640px);padding:clamp(24px,6vw,58px)}
+.maintenance-page h1{margin-top:24px}
+.maintenance-page .muted{margin-bottom:0}
