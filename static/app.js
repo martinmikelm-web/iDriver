@@ -67,6 +67,37 @@ function updateContentLoading() {
   indicator.hidden = true;
 }
 
+const sessionTab = (() => {
+  try {
+    let tab = sessionStorage.getItem('idriver-session-tab');
+    if (!tab) {
+      tab = crypto.randomUUID();
+      sessionStorage.setItem('idriver-session-tab', tab);
+    }
+    return tab;
+  } catch {
+    return '';
+  }
+})();
+let sessionRefresh;
+
+function sessionFetch(resource, options) {
+  const headers = new Headers(options?.headers);
+  if (sessionTab) headers.set('X-iDriver-Tab', sessionTab);
+  const request = () => fetch('/api/' + resource, {...options, headers});
+  return ['login', 'logout', 'session-refresh'].includes(resource) && navigator.locks ?
+    navigator.locks.request('idriver-session', request) : request();
+}
+
+function refreshSession() {
+  if (!sessionRefresh) {
+    sessionRefresh = sessionFetch('session-refresh', {method: 'POST'}).finally(() => {
+      sessionRefresh = undefined;
+    });
+  }
+  return sessionRefresh;
+}
+
 async function api(path, options) {
   const resource = path.split('?', 1)[0];
   const track = Boolean(sessionProfile) && !['presence', 'accounts/presence', 'logout'].includes(resource);
@@ -75,7 +106,11 @@ async function api(path, options) {
     updateContentLoading();
   }
   try {
-    const response = await fetch('/api/' + path, options);
+    let response = await sessionFetch(path, options);
+    if (response.status === 401 && !['login', 'logout', 'config'].includes(resource)) {
+      const refreshed = await refreshSession();
+      response = refreshed.ok ? await sessionFetch(path, options) : refreshed;
+    }
     const data = await response.json().catch(() => null);
     if (!data || !response.ok) {
       const message = data?.error || 'Server iDriveru právě neodpovídá. Zkus to znovu.';
@@ -147,11 +182,9 @@ function showDashboard(profile) {
 }
 function renderSignedIn(profile) {
   byId('signed-in-name').textContent = profile.name || profile.identifier || 'Přihlášený uživatel';
-  const role = accessRole(profile);
-  for (const [id, value] of [['employee-badge', 'employee'], ['admin-badge', 'admin'], ['public-role', 'user']]) {
-    byId(id).hidden = value !== role;
-    byId(id).textContent = roleLabels[value];
-  }
+  byId('employee-badge').hidden = profile.role !== 'employee';
+  byId('public-role').hidden = profile.role !== 'public';
+  byId('admin-badge').hidden = accessRole(profile) !== 'admin';
   byId('signed-in').hidden = false;
   byId('user-accounts-link').hidden = !profile.admin;
 }
@@ -199,19 +232,13 @@ document.addEventListener('visibilitychange', () => {
 function requestedView() {
   const requested = location.hash.slice(1);
   if (!sessionProfile) return 'linky';
-  const shiftView = document.querySelectorAll('[data-shift-view]');
-  const requestedShift = [...shiftView].find(link => link.dataset.shiftView === requested);
-  if (requestedShift && can('shifts.view') && (!requestedShift.dataset.permission || can(requestedShift.dataset.permission))) {
-    return requested;
-  }
   if (requested === 'opravneni' && can('permissions.view')) return requested;
   const available = viewLinks.filter(link => can(link.dataset.permission));
   return available.find(link => link.dataset.view === requested)?.dataset.view
     || available[0]?.dataset.view || 'no-access';
 }
 function displayView(view) {
-  const shiftView = [...document.querySelectorAll('[data-shift-view]')].some(link => link.dataset.shiftView === view);
-  const root = view === 'opravneni' ? 'uzivatele' : shiftView ? 'sluzby' : view;
+  const root = view === 'opravneni' ? 'uzivatele' : view;
   byId('view-no-access').hidden = root !== 'no-access';
   byId('account-overview').hidden = view !== 'uzivatele';
   byId('permission-view').hidden = view !== 'opravneni';
@@ -275,23 +302,6 @@ byId('login-form').addEventListener('submit', async event => {
     button.disabled = false;
   }
 });
-const fullscreenButton = byId('fullscreen');
-if (document.fullscreenEnabled) {
-  fullscreenButton.hidden = false;
-  fullscreenButton.addEventListener('click', async () => {
-    const status = byId('header-status');
-    status.textContent = '';
-    try {
-      if (document.fullscreenElement) await document.exitFullscreen();
-      else await document.documentElement.requestFullscreen();
-    } catch {
-      status.textContent = 'Celoobrazovkový režim se nepodařilo přepnout.';
-    }
-  });
-  document.addEventListener('fullscreenchange', () => {
-    fullscreenButton.textContent = document.fullscreenElement ? 'Ukončit celou obrazovku' : 'Celá obrazovka';
-  });
-}
 byId('logout').addEventListener('click', async event => {
   const button = event.currentTarget;
   const status = byId('header-status');
@@ -299,7 +309,7 @@ byId('logout').addEventListener('click', async event => {
   status.textContent = '';
   try {
     if (presenceTab) {
-      fetch('/api/presence?tab=' + presenceTab, {method: 'DELETE', keepalive: true}).catch(() => {});
+      sessionFetch('presence?tab=' + presenceTab, {method: 'DELETE', keepalive: true}).catch(() => {});
     }
     await api('logout', {method: 'POST'});
     showLogin();
@@ -981,12 +991,12 @@ function renderRailMarkers(markers) {
     addRailMarker(shown, railPublicLayer, true);
   }
 }
-function nearestRailPosition(marker, tracks, maxDistance = .00027) {
+function nearestRailPosition(marker, tracks, maxDistance = .00027, acceptEdge = () => true, edgePenalty = () => 0) {
   // Approximate local distances in degrees with the longitude axis scaled for Prague.
   const longitudeScale = .643;
-  let nearestDistance = maxDistance ** 2;
+  let nearestScore = Infinity;
   let position;
-  for (const track of tracks) {
+  for (const [index, track] of tracks.entries()) {
     for (let i = 1; i < track.length; i++) {
       const [startLat, startLon] = track[i - 1];
       const [endLat, endLon] = track[i];
@@ -1002,8 +1012,10 @@ function nearestRailPosition(marker, tracks, maxDistance = .00027) {
       const y = marker.latitude - startLat;
       const t = Math.min(1, Math.max(0, (x * dx + y * dy) / lengthSquared));
       const distance = (x - t * dx) ** 2 + (y - t * dy) ** 2;
-      if (distance >= nearestDistance) continue;
-      nearestDistance = distance;
+      if (distance > maxDistance ** 2 || !acceptEdge(index, dx, dy)) continue;
+      const score = Math.sqrt(distance) + edgePenalty(index, t * dx - x, t * dy - y, dx, dy);
+      if (score >= nearestScore) continue;
+      nearestScore = score;
       position = {
         latitude: startLat + t * (endLat - startLat),
         longitude: startLon + t * (endLon - startLon),
@@ -1018,17 +1030,17 @@ function railDistance(a, b) {
   return Math.hypot(a[0] - b[0], (a[1] - b[1]) * .643);
 }
 const railNodeKey = point => point.join(',');
-function buildRailGraph(tracks) {
+function buildRailGraph(tracks, directions = []) {
   const graph = new Map();
-  for (const track of tracks) {
+  for (const [index, track] of tracks.entries()) {
     for (let i = 1; i < track.length; i++) {
       const a = track[i - 1], b = track[i];
       const aKey = railNodeKey(a), bKey = railNodeKey(b);
       if (aKey === bKey) continue;
       if (!graph.has(aKey)) graph.set(aKey, new Map());
       if (!graph.has(bKey)) graph.set(bKey, new Map());
-      graph.get(aKey).set(bKey, b);
-      graph.get(bKey).set(aKey, a);
+      if (directions[index] !== -1) graph.get(aKey).set(bKey, b);
+      if (directions[index] !== 1) graph.get(bKey).set(aKey, a);
     }
   }
   return graph;
@@ -1037,8 +1049,15 @@ function connectedRailPath(graph, start, end) {
   const origin = [start.latitude, start.longitude];
   const destination = [end.latitude, end.longitude];
   if (railDistance(origin, destination) < .000005) return null;
-  const destinationEdge = new Set(end.edge.map(railNodeKey));
-  if (start.edge.every(point => destinationEdge.has(railNodeKey(point)))) return [origin, destination];
+  const traversable = (a, b) => graph.get(railNodeKey(a))?.has(railNodeKey(b));
+  const destinationKeys = new Set(end.edge.map(railNodeKey));
+  if (start.edge.every(point => destinationKeys.has(railNodeKey(point)))) {
+    const [a, b] = start.edge;
+    const forwards = railDistance(a, origin) < railDistance(a, destination);
+    if (forwards ? traversable(a, b) : traversable(b, a)) return [origin, destination];
+  }
+  const destinationEdge = new Set(end.edge.filter((point, index) =>
+    traversable(point, end.edge[1 - index]) || railDistance(point, destination) === 0).map(railNodeKey));
 
   const queue = [];
   const candidates = new Map();
@@ -1055,7 +1074,11 @@ function connectedRailPath(graph, start, end) {
     }
     queue.splice(low, 0, {key, estimate, cost});
   };
-  for (const point of start.edge) queuePoint(point, railDistance(origin, point), null);
+  for (const [index, point] of start.edge.entries()) {
+    if (traversable(start.edge[1 - index], point) || railDistance(origin, point) === 0) {
+      queuePoint(point, railDistance(origin, point), null);
+    }
+  }
   while (queue.length) {
     const item = queue.pop();
     const current = candidates.get(item.key);

@@ -77,6 +77,8 @@ def listed_dov_references(paths):
 def convert(source, listed_references=()):
     tracks = {'tram': [], 'subway': []}
     markers = []
+    tram_directions = []
+    tram_loops = []
     ways = [item for item in source['elements'] if item['type'] == 'way']
     nodes = [item for item in source['elements'] if item['type'] == 'node']
     reference_counts = Counter(item['tags'].get('ref', '').strip().upper() for item in nodes
@@ -91,6 +93,14 @@ def convert(source, listed_references=()):
         kind = way['tags']['railway']
         if kind in tracks and len(way['geometry']) >= 2:
             tracks[kind].append([[round(p['lat'], 6), round(p['lon'], 6)] for p in way['geometry']])
+            if kind == 'tram':
+                tags = way['tags']
+                direction = {'yes': 1, '-1': -1}.get(tags.get('oneway:tram', tags.get('oneway')), 0)
+                if 'oneway:conditional' in tags or 'oneway:tram:conditional' in tags:
+                    direction = 0
+                tram_directions.append(direction)
+                if any('smyčka' in tags.get(key, '').casefold() for key in ('name', 'note', 'wikipedia')):
+                    tram_loops.append(len(tram_directions) - 1)
 
     for item in nodes:
         tags = item['tags']
@@ -131,7 +141,7 @@ def convert(source, listed_references=()):
                 if direction == 'both':
                     marker['signal_both'] = True
         markers.append(marker)
-    return {'date': source['osm3s']['timestamp_osm_base'][:10], 'tracks': tracks, 'markers': markers}
+    return {'date': source['osm3s']['timestamp_osm_base'][:10], 'tracks': tracks, 'markers': markers, 'tram_directions': tram_directions, 'tram_loops': tram_loops}
 
 
 if __name__ == '__main__':

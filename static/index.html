@@ -11,7 +11,10 @@
 <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"
         integrity="sha256-20nQCchB9co0qIjJZRGuk2/Z9VM+kNiyxNV1lvTlZBo=" crossorigin="anonymous" defer></script>
 <script src="/app.js" defer></script>
-<script src="/shifts.js" defer></script>
+<script src="/trams.js" defer></script>
+<script src="/shift-builder.js" defer></script>
+<script src="/shift-image-import.js" defer></script>
+<script src="/shift-progress.js" defer></script>
 </head>
 <body class="is-restoring">
   <section id="session-loading" class="session-loading" aria-label="Načítání aplikace">
@@ -28,14 +31,13 @@
     <div class="signed-in" aria-label="Přihlášený uživatel">
       <strong id="signed-in-name"></strong>
       <div class="signed-in-roles">
-        <span id="employee-badge" class="role-badge" hidden>Zaměstnanec</span>
+        <span id="employee-badge" class="role-badge" hidden>Řidič DPP</span>
         <span id="admin-badge" class="role-badge" hidden>Správce</span>
-        <span id="public-role" class="role-badge" hidden>Uživatel</span>
+        <span id="public-role" class="role-badge" hidden>Uživatel app</span>
         <span id="own-presence" data-permission="presence.self" class="presence-badge" data-status="unknown">Stav nedostupný</span>
       </div>
     </div>
     <div class="header-actions">
-      <button id="fullscreen" data-permission="app.fullscreen" class="secondary" type="button" hidden>Celá obrazovka</button>
       <button id="logout" data-permission="auth.logout" type="button">Odhlásit se</button>
     </div>
     <p id="header-status" class="status" role="status"></p>
@@ -62,7 +64,7 @@
         <input id="remember-session" type="checkbox" aria-describedby="remember-session-hint">
         Zůstat přihlášený
       </label>
-      <p class="login-remember-hint" id="remember-session-hint">Po zaškrtnutí zůstane přihlášení uložené i po zavření prohlížeče, dokud nevyprší.</p>
+      <p class="login-remember-hint" id="remember-session-hint">Se zaškrtnutím zůstaneš přihlášený i po zavření aplikace. Bez zaškrtnutí přihlášení platí jen v této kartě.</p>
       <button type="submit" data-permission="auth.login">Přihlásit se</button>
       <p id="login-status" class="status" role="status"></p>
     </form>
@@ -73,11 +75,15 @@
         <span class="nav-group-label" aria-hidden="true">Doprava</span>
         <a href="#linky" data-view="linky" data-permission="lines.view"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 19h8a4 4 0 0 0 0-8h-1a3 3 0 0 1 0-6h9"/></svg><span>Linky a trasy</span></a>
         <a href="#koleje" data-view="koleje" data-permission="rail.view"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 3v18m8-18v18M5 6h14M5 12h14M5 18h14"/></svg><span>Kolejové tratě</span></a>
+        <a href="#tramvaje" data-view="tramvaje" data-permission="trams.view"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="5" y="5" width="14" height="13" rx="4"/><path d="M5 11h14m-9 4h.01m4 0h.01M10 18l-3 3m7-3 3 3m-7-16 2-2 2 2"/></svg><span>Tramvaje</span></a>
         <a href="https://grapp.spravazeleznic.cz/" target="_blank" rel="noopener noreferrer" data-permission="grapp.open" aria-label="GRAPP (otevře se v nové kartě)"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 4h12v13H6zM6 11h12M9 17l-3 4m9-4 3 4"/></svg><span>GRAPP</span><span class="nav-external" aria-hidden="true">↗</span></a>
       </div>
-      <div class="nav-group" role="group" aria-label="Služby">
-        <span class="nav-group-label" aria-hidden="true">Služby</span>
-        <a href="#sluzby" data-view="sluzby" data-permission="shifts.view"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6h16v15H4zM8 3v5m8-5v5M4 10h16"/></svg><span>Služby řidiče</span></a>
+      <div class="nav-group" role="group" aria-label="Směny">
+        <span class="nav-group-label" aria-hidden="true">Směny</span>
+        <a href="#tvorba-smeny" data-view="tvorba-smeny" data-permission="builder.view"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="6" width="16" height="15" rx="3"/><path d="M8 3v5m8-5v5M4 10h16m-11 5h6m-3-3v6"/></svg><span>Tvorba směny</span></a>
+      </div>
+      <div class="nav-group" role="group" aria-label="Průběh směny">
+        <a href="#prubeh-smeny" data-view="prubeh-smeny" data-permission="progress.view"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="8"/><path d="M12 7v5l3 2"/></svg><span>Průběh směny</span></a>
       </div>
       <div class="nav-group" role="group" aria-label="Účty">
         <span class="nav-group-label" aria-hidden="true">Účty</span>
@@ -243,6 +249,44 @@
         </div>
       </details>
     </section>
+    <section id="view-tramvaje" class="dashboard-content" aria-labelledby="trams-title" hidden>
+      <div class="heading"><h1 id="trams-title">Tramvaje</h1></div>
+      <div class="card detail tram-toolbar">
+        <label>Vyhledat vůz<input id="tram-search" type="search" placeholder="Evidenční číslo, typ nebo vozovna"></label>
+        <label>Typ tramvaje<select id="tram-type"><option value="">Všechny typy</option></select></label>
+        <p id="tram-count" class="muted" role="status"></p>
+        <p class="data-credit">Zdroj evidenčních čísel a rozmístění <a href="https://tram.mobilnitabla.cz/seznam_vozu">Mobilnitabla.cz</a>. Přehled zahrnuje i starší a služební vozy. <span id="tram-snapshot"></span></p>
+      </div>
+      <p id="tram-status" class="status" role="status"></p>
+      <div class="tram-directory" id="tram-list"></div>
+      <dialog class="card detail tram-detail" id="tram-detail" aria-labelledby="tram-number">
+        <div class="tram-detail-header">
+        <div><p class="eyebrow" id="tram-detail-type"></p><h2 id="tram-number"></h2></div>
+        <button type="button" class="secondary" id="tram-close" autofocus>Zavřít</button>
+        </div>
+        <div class="tram-hero" hidden id="tram-hero">
+          <img id="tram-photo" src="/tram-illustration.svg" alt="" width="480" height="190" referrerpolicy="no-referrer">
+        </div>
+        <dl id="tram-facts" class="profile"></dl>
+        <details id="tram-tech" hidden>
+          <summary>Technické údaje vozu</summary>
+          <p id="tram-tech-status" class="status" role="status"></p>
+          <dl id="tram-tech-facts" class="profile"></dl>
+        </details>
+        <p id="tram-credits" class="data-credit" hidden><span id="tram-photo-credit"></span> · <a id="tram-source" target="_blank" rel="noopener noreferrer">Původní karta vozu na Mobilnitabla.cz</a></p>
+        <section id="tram-defects" hidden data-permission="trams.defects" aria-labelledby="tram-defects-title">
+          <h3 id="tram-defects-title">Sdílená evidence závad</h3>
+          <p class="muted">Hlášení uživatelů iDriveru. Pro provoz platí oficiální postupy DPP.</p>
+          <form id="tram-defect-form" data-permission="trams.report">
+            <label>Popis závady<textarea name="description" rows="3" maxlength="600" required></textarea></label>
+            <button type="submit">Nahlásit závadu</button>
+          </form>
+          <p id="tram-defects-status" class="status" role="status"></p>
+          <ul id="tram-defects-list"></ul>
+          <button type="button" class="secondary" id="tram-defects-more" hidden>Další hlášení</button>
+        </section>
+      </dialog>
+    </section>
     <section id="view-ucet" class="dashboard-content" aria-labelledby="account-title" hidden>
       <div class="heading"><h1 id="account-title">Můj účet</h1></div>
       <div class="card detail account-content">
@@ -255,8 +299,11 @@
         <a id="accounts-tab" href="#uzivatele" data-permission="accounts.view">Přehled účtů</a>
         <a id="permissions-tab" href="#opravneni" data-permission="permissions.view">Oprávnění</a>
       </nav>
-      <div id="account-overview" class="card detail account-content">
-        <button id="new-account" data-permission="accounts.create" type="button">Nový účet</button>
+      <section id="account-overview" class="card detail account-content" aria-labelledby="accounts-list-title">
+        <div class="accounts-toolbar">
+          <h2 id="accounts-list-title">Přehled účtů</h2>
+          <button id="new-account" data-permission="accounts.create" type="button">Nový účet</button>
+        </div>
         <p id="account-status" class="status" role="status"></p>
         <ul id="account-list" class="account-list"></ul>
         <div class="account-pages">
@@ -268,7 +315,6 @@
           <form id="create-account">
             <h2 id="account-form-title">Založit účet</h2>
             <table class="account-editor-table">
-              <thead><tr><th scope="col">Údaj</th><th scope="col">Hodnota</th></tr></thead>
               <tbody>
                 <tr>
                   <th scope="row"><label for="new-identifier">Uživatelské jméno nebo osobní číslo</label></th>
@@ -305,7 +351,7 @@
             </div>
           </form>
         </dialog>
-      </div>
+      </section>
       <section id="permission-view" class="card detail account-content" aria-labelledby="permission-title" hidden>
         <div class="permission-heading">
           <div><h2 id="permission-title">Oprávnění rolí</h2><p class="muted">Správce má přístup ke všem funkcím. Změny platí pro celou vybranou roli.</p></div>
@@ -320,172 +366,201 @@
         </div>
       </section>
     </section>
-    <section id="view-sluzby" class="dashboard-content" aria-labelledby="shift-title" hidden>
-      <div class="heading"><h1 id="shift-title">Služby řidiče</h1></div>
-      <nav class="permission-tabs" aria-label="Služby řidiče">
-        <a href="#sluzby" data-shift-view="sluzby">Přehled služeb</a>
-        <a href="#nova-smena" data-shift-view="nova-smena" data-permission="shifts.plan">Nová směna</a>
-        <a href="#moje-sluzba" data-shift-view="moje-sluzba" data-permission="shifts.today">Moje služba</a>
-        <a href="#import-sluzeb" data-shift-view="import-sluzeb" data-permission="shifts.import">Import služeb</a>
-        <a href="#statistiky-ridice" data-shift-view="statistiky-ridice" data-permission="shifts.stats">Statistiky řidiče</a>
-        <a href="#moje-mzda" data-shift-view="moje-mzda" data-permission="shifts.pay">Moje mzda</a>
+    <section id="view-tvorba-smeny" class="dashboard-content" aria-labelledby="builder-title" hidden>
+      <div class="heading"><h1 id="builder-title">Tvorba směny</h1></div>
+      <nav class="permission-tabs" aria-label="Tvorba směny">
+        <button id="builder-new-tab" class="secondary" type="button" aria-pressed="true" data-permission="builder.create">Nová směna</button>
+        <button id="builder-saved-tab" class="secondary" type="button" aria-pressed="false" data-permission="builder.saved">Koncepty směn</button>
       </nav>
-      <p id="shift-status" class="status" role="status"></p>
-      <div id="shift-calendar-panel" class="card detail">
-        <div class="shift-toolbar">
-          <label>Měsíc<input type="month" id="shift-month"></label>
-          <div class="shift-actions" data-permission="shifts.export">
-            <button type="button" class="secondary" id="shift-calendar-export">Stáhnout kalendář</button>
-            <button type="button" class="secondary" id="shift-pdf">Tisk / uložit PDF</button>
+      <div id="builder-new" class="shift-layout shift-workspace" data-permission="builder.create">
+        <details class="card detail shift-panel builder-image-import">
+          <summary>Import obrázku směny</summary>
+          <div class="builder-photo-actions">
+            <button type="button" class="secondary" id="builder-import-choose" disabled>Vybrat snímek</button>
+            <button type="button" class="secondary" id="builder-import-take" disabled>Vyfotit jízdní řád</button>
           </div>
+          <input id="builder-import-image" type="file" hidden accept="image/png,image/jpeg,image/heic,image/heif,.heic,.heif">
+          <input id="builder-import-camera" type="file" hidden accept="image/*" capture="environment">
+          <p id="builder-import-status" class="status" role="status">Modul importu se nenačetl. U lokálního iDriveru restartuj server a obnov stránku.</p>
+          <div id="builder-import-review" hidden>
+            <div class="builder-fields">
+              <label>Rozpoznaný den<select id="builder-import-day"></select></label>
+              <label>Vozovna<select id="builder-import-depot"><option value="">Ponechat ve formuláři</option></select></label>
+            </div>
+            <div id="builder-import-metadata"></div>
+            <div id="builder-import-rows"></div>
+            <details><summary>Rozpoznaný text</summary><pre id="builder-import-text"></pre></details>
+            <button type="button" id="builder-import-apply" disabled>Převzít do konceptu</button>
+          </div>
+        </details>
+        <section class="card detail shift-panel" aria-labelledby="builder-setup-title">
+          <h2 id="builder-setup-title">Parametry směny</h2>
+        <div class="builder-fields">
+          <label>Datum provozu<input id="builder-date" type="date"></label>
+          <label>Výchozí linka<select id="builder-main-line" aria-describedby="builder-line-variants"></select></label>
+          <label>Pořadí (XX)<input id="builder-order" inputmode="numeric" maxlength="2" placeholder="např. 07"></label>
+          <label>Vozovna<select id="builder-depot"></select></label>
+          <label class="builder-code">Palubní kód<output id="builder-code" aria-live="polite">—</output></label>
         </div>
-        <div class="shift-week" aria-hidden="true"><span>Po</span><span>Út</span><span>St</span><span>Čt</span><span>Pá</span><span>So</span><span>Ne</span></div>
-        <div id="shift-calendar" class="shift-week" aria-label="Měsíční kalendář služeb"></div>
-        <section id="shift-selected" class="shift-day" hidden>
-          <h2 id="shift-selected-title"></h2>
-          <div id="shift-selected-info"></div>
-          <div class="shift-actions">
-            <button id="shift-edit" type="button" data-permission="shifts.edit">Upravit službu</button>
-            <button id="shift-delete" type="button" class="secondary" data-permission="shifts.delete">Smazat službu</button>
+        <ul id="builder-line-variants" class="builder-line-variants" aria-label="Trasy výchozí linky" hidden></ul>
+        <details id="builder-alerts" class="plan-settings">
+          <summary id="builder-alerts-title">Výluky a změny provozu</summary>
+          <p id="builder-alerts-status" class="status" role="status"></p>
+          <div id="builder-alerts-list"></div>
+          <p class="data-credit"><a href="https://pid.cz/feed/rss-vyluky/">Oznámení PID</a></p>
+        </details>
+        </section>
+        <section class="card detail shift-panel" aria-labelledby="builder-ride-title">
+          <h2 id="builder-ride-title">Přidat jízdu</h2>
+        <div class="builder-fields">
+          <label>Druh jízdy<select id="builder-kind">
+            <option value="pid">Jízda podle PID</option><option value="out">Výjezd z vozovny</option>
+            <option value="in">Zátah do vozovny</option><option value="manual">Manipulační jízda</option>
+          </select></label>
+        </div>
+        <div id="builder-pid" class="builder-fields">
+          <label>Linka jízdy<select id="builder-line"></select></label>
+          <label>Nástupní zastávka<select id="builder-start"></select></label>
+          <label>Odjezd a směr<select id="builder-trip"></select></label>
+          <label>Konec jízdy<select id="builder-end"></select></label>
+        </div>
+        <details id="builder-platform-guide" class="plan-settings" hidden>
+          <summary id="builder-platform-title">Stanoviště zastávky</summary>
+          <p id="builder-platform-status" class="status" role="status"></p>
+          <ul id="builder-platform-list" class="builder-line-variants"></ul>
+          <p class="data-credit">Směry podle registru stanovišť. Odjezdy pro zvolené datum jsou ve výběru spoje. <a href="https://pid.cz/o-systemu/opendata/#seznam-zastavek-pid">Zdroj PID</a></p>
+        </details>
+        <p id="builder-block-next" class="muted" hidden></p>
+        <section id="builder-connections" class="builder-connections" aria-labelledby="builder-connections-title" hidden>
+          <h2 id="builder-connections-title"></h2>
+          <p id="builder-connections-status" class="status" role="status"></p>
+          <ul id="builder-connections-list"></ul>
+        </section>
+        <div id="builder-manual" hidden>
+          <div class="builder-fields">
+            <label>Linka jízdy<select id="builder-manual-line"></select></label>
+            <label>Odjezd<input id="builder-time-start" type="time"></label>
+            <label>Příjezd<input id="builder-time-end" type="time"></label>
+            <label class="builder-check"><input id="builder-next-day" type="checkbox"> Odjezd následující den</label>
           </div>
+          <label>Zastávky a body trasy v pořadí průjezdu, každý na samostatném řádku
+            <textarea id="builder-waypoints" rows="4" maxlength="2400" placeholder="Např. Vozovna Hloubětín"></textarea>
+          </label>
+        </div>
+        <div class="builder-fields">
+          <label>Jiné pořadí této jízdy (XX)<input id="builder-ride-order" inputmode="numeric" maxlength="2" placeholder="Ponechat pořadí směny"></label>
+          <label class="builder-check"><input id="builder-bp" type="checkbox" disabled> BP před touto jízdou</label>
+        </div>
+        <p id="builder-status" class="status" role="status"></p>
+        <button id="builder-add" type="button">Přidat jízdu</button>
+        </section>
+        <section class="card detail shift-panel" aria-labelledby="builder-timeline-title">
+          <h2 id="builder-timeline-title">Časová osa konceptu</h2>
+          <p class="muted shift-empty">Přidej první jízdu.</p>
+        <ol id="builder-rides" class="builder-rides"></ol>
+        <div class="shift-panel-actions">
+        <button id="builder-map-open" data-permission="builder.map" type="button" class="secondary" hidden>Zobrazit mapu</button>
+        <button id="builder-save" type="button" class="secondary" disabled>Uložit koncept</button>
+        </div>
+        <p class="data-credit">Zdroj pravidelných spojů <a href="https://pid.cz/o-systemu/opendata/">Otevřená data PID</a>. Vlastní trasy zadává uživatel.</p>
         </section>
       </div>
-      <section id="shift-plan-panel" class="card detail" hidden>
-        <h2 id="plan-heading">Nová směna</h2>
-        <p class="muted">Vyber skutečný odjezd. Další jízdu můžeš přidat na jiné lince. <a href="https://pid.cz/o-systemu/opendata/">Zdroj jízdních řádů PID</a></p>
-        <div class="shift-plan-fields">
-          <label>Datum začátku směny<input id="plan-date" type="date"></label>
-          <label>Druh jízdy<select id="plan-kind"><option value="pid">Jízda podle PID</option><option value="deadhead">Manipulační jízda</option></select></label>
+      <div id="builder-saved" class="card detail" data-permission="builder.saved" hidden>
+        <p id="builder-saved-status" class="status" role="status"></p>
+        <div id="builder-saved-list"></div>
+        <button id="builder-more" type="button" class="secondary" hidden>Další směny</button>
+      </div>
+    </section>
+    <dialog id="builder-map-dialog" class="card detail builder-map-dialog" aria-labelledby="builder-map-title">
+      <div class="tram-detail-header">
+        <h2 id="builder-map-title">Mapa průběhu směny</h2>
+        <button id="builder-map-close" class="secondary" type="button" autofocus>Zavřít</button>
+      </div>
+      <div id="builder-map" role="region" aria-label="Mapa jízd směny"></div>
+      <ol id="builder-map-rides" class="builder-map-rides" aria-label="Všechny jízdy a přestávky směny"></ol>
+      <p id="builder-map-status" class="status" role="status"></p>
+      <p class="data-credit">Trasa a vzdálenost jsou odhadnuté se zohledněním značeného směru jízdy z <a href="https://www.openstreetmap.org/copyright">kolejí OpenStreetMap</a>. Zastávky podle <a href="https://pid.cz/o-systemu/opendata/">otevřených dat PID</a>. Žluté body označují BP.</p>
+    </dialog>
+    <section id="view-prubeh-smeny" class="dashboard-content" aria-labelledby="progress-title" hidden>
+      <div class="heading"><h1 id="progress-title">Průběh směny</h1></div>
+      <div class="shift-layout shift-run-workspace">
+        <section class="card detail shift-panel" aria-labelledby="progress-settings-title">
+          <h2 id="progress-settings-title">Směna a vozidlo</h2>
+        <div class="builder-fields">
+          <label>Datum provozu<input id="progress-date" type="date"></label>
+          <label>Koncept směny<select id="progress-plan"></select></label>
+          <label>Tramvaj<select id="progress-vehicle"></select></label>
         </div>
-        <div class="shift-plan-fields" id="plan-pid-fields">
-          <div class="plan-search-option">
-            <label for="plan-line-search">Linka</label>
-            <input id="plan-line-search" type="search" autocomplete="off" placeholder="Hledej číslo linky" disabled>
-            <select id="plan-line" aria-label="Vybraná linka" disabled><option value="">Vyber linku</option></select>
+          <div class="shift-start-actions">
+            <button type="button" id="progress-resume" hidden disabled>Pokračovat v rozpracovaném výkonu</button>
+            <button type="button" class="secondary" id="progress-panel-open" disabled>Otevřít palubní panel</button>
           </div>
-          <div class="plan-search-option">
-            <label for="plan-stop-search">Nástupní zastávka</label>
-            <input id="plan-stop-search" type="search" autocomplete="off" placeholder="Hledej zastávku" disabled>
-            <select id="plan-stop" aria-label="Vybraná nástupní zastávka" disabled><option value="">Vyber zastávku</option></select>
-          </div>
-          <div class="plan-search-option">
-            <label for="plan-departure-search">Odjezd a směr</label>
-            <input id="plan-departure-search" type="search" autocomplete="off" placeholder="Hledej čas nebo směr" disabled>
-            <select id="plan-departure" aria-label="Vybraný odjezd" disabled><option value="">Vyber odjezd</option></select>
-          </div>
-          <div class="plan-search-option">
-            <label for="plan-alight-search">Kde končí tvoje jízda</label>
-            <input id="plan-alight-search" type="search" autocomplete="off" placeholder="Hledej zastávku nebo čas" disabled>
-            <select id="plan-alight" aria-label="Vybraná výstupní zastávka" disabled><option value="">Vyber odjezd</option></select>
-          </div>
+        </section>
+        <div class="progress-readouts">
+          <section class="card detail shift-panel"><h2>Podle plánu</h2><p id="progress-planned"></p></section>
+          <section class="card detail shift-panel"><h2>Živá poloha a zpoždění</h2><p id="progress-live">Vyber vůz.</p>
+            <a href="https://mapa.pid.cz/" target="_blank" rel="noopener noreferrer">Otevřít živou Mapu PID</a></section>
         </div>
-        <div id="plan-deadhead-fields" hidden>
-          <div class="shift-plan-fields">
-            <label>Odkud<input id="plan-deadhead-from" list="plan-tram-stops" maxlength="120"></label>
-            <label>Kam (např. vozovna)<input id="plan-deadhead-to" list="plan-tram-stops" maxlength="120"></label>
-            <label>Odjezd<input id="plan-deadhead-start" type="time"></label>
-            <label>Příjezd<input id="plan-deadhead-end" type="time"></label>
-            <label class="shift-check"><input id="plan-deadhead-start-next" type="checkbox"> Odjezd následující den</label>
-            <label class="shift-check"><input id="plan-deadhead-end-next" type="checkbox"> Příjezd následující den</label>
+        <section class="card detail shift-panel" aria-labelledby="progress-record-title">
+          <div class="progress-status-row">
+            <h2 id="progress-record-title">Evidence výkonu</h2>
+            <p id="progress-state" role="status"></p>
           </div>
-          <datalist id="plan-tram-stops"></datalist>
-          <fieldset class="plan-via">
-            <legend>Průjezdní zastávky</legend>
-            <label for="plan-deadhead-search">Najít a přidat zastávku</label>
-            <div class="plan-via-input">
-              <ol id="plan-deadhead-chips" aria-label="Vybrané zastávky v pořadí trasy" hidden></ol>
-              <input id="plan-deadhead-search" type="search" autocomplete="off" enterkeyhint="done" placeholder="Název zastávky, potom Enter">
-            </div>
-            <div id="plan-deadhead-stops" class="plan-via-stops" role="group" aria-label="Zastávky k výběru"></div>
-            <p id="plan-deadhead-stops-status" class="status" role="status"></p>
-            <button type="button" class="secondary" id="plan-deadhead-retry" hidden>Znovu načíst zastávky</button>
-            <ol id="plan-deadhead-selected" aria-label="Pořadí vybraných zastávek"></ol>
-          </fieldset>
+        <div class="progress-actions" data-permission="progress.record">
+          <button type="button" id="progress-start" disabled>Nastoupit na výkon</button>
+          <button type="button" id="progress-break_start" class="secondary" disabled>Zahájit BP</button>
+          <button type="button" id="progress-break_end" class="secondary" disabled>Ukončit BP</button>
+          <button type="button" id="progress-finish" class="secondary" disabled>Ukončit výkon</button>
         </div>
-        <div class="shift-plan-options">
-          <label>Pořadí této jízdy (volitelné)<input id="plan-run" inputmode="numeric" maxlength="4" pattern="[0-9]{1,4}"></label>
-          <label class="shift-check"><input id="plan-safety-before" type="checkbox" disabled> BP před touto jízdou</label>
-        </div>
-        <p class="muted">BP začíná na konci předchozí vybrané jízdy a končí nástupem na další. Po BP můžeš vybrat jinou linku i pořadí.</p>
-        <div class="shift-actions">
-          <button type="button" class="secondary" id="plan-add" disabled>Přidat jízdu</button>
-          <button type="button" id="plan-save" disabled>Uložit do průběhu směny</button>
-          <button type="button" class="secondary" id="plan-cancel-edit" hidden>Zrušit úpravy</button>
-        </div>
-        <p class="muted">U nového dne vznikne jeden výkon od prvního odjezdu po poslední příjezd. U uloženého dne se jízdy přidají do stávajících výkonů.</p>
-        <p id="plan-status" class="status" role="status"></p>
-        <div id="plan-rides"></div>
-      </section>
-      <section id="shift-today-panel" class="card detail" hidden>
-        <h2>Moje služba</h2>
-        <p id="shift-countdown" class="muted"></p>
-        <div id="shift-timeline"></div>
-        <button id="shift-notify" type="button" class="secondary" data-permission="shifts.notify">Zapnout připomínky</button>
-        <p class="muted" data-permission="shifts.notify">Připomínky v prohlížeči fungují při otevřeném iDriveru. Exportovaný kalendář obsahuje vlastní upozornění.</p>
-      </section>
-      <section id="shift-import-panel" class="card detail" hidden>
-        <h2>Import služeb</h2>
-        <p class="muted">Tesseract.js čte obrázky v tomto prohlížeči. Po výběru se rozpoznané dny automaticky uloží. Existující den zůstane zachovaný.</p>
-        <label data-permission="shifts.edit">Snímky rozpisu<input id="shift-images" type="file" accept="image/png,image/jpeg,image/webp,image/bmp" multiple></label>
-        <button id="shift-ocr" data-permission="shifts.edit" type="button">Zopakovat rozpoznání</button>
-        <p id="shift-import-status" class="status" role="status"></p>
-        <div id="shift-import-drafts"></div>
-        <details id="shift-ocr-details" hidden><summary>Rozpoznaný text</summary><pre id="shift-ocr-text"></pre></details>
-      </section>
-      <section id="shift-stats-panel" class="card detail" hidden>
-        <h2>Statistiky řidiče</h2>
-        <label>Měsíc<input type="month" id="shift-stats-month"></label>
-        <div id="shift-stats"></div>
-      </section>
-      <section id="shift-pay-panel" class="card detail" hidden>
-        <h2>Moje mzda</h2>
-        <p class="muted">Odhad vybraných složek hrubé mzdy z evidovaných směn podle <a href="https://portal.dopravniodborypraha.cz/public_doc.php?id=7#page=1">mzdového předpisu DPP</a>. Zahrnuje tarif, noc, víkend, odpolední práci, dělenou směnu a nerovnoměrnou pracovní dobu a ručně potvrzené příplatky. Výsledek je bez náhrad, dalších příplatků, odměn a srážek.</p>
-        <label>Měsíc<input type="month" id="shift-pay-month"></label>
-        <div id="shift-pay-result"></div>
-        <form id="shift-pay-form" class="shift-pay-form" hidden>
-          <h3 id="shift-pay-profile-title">Mzdový profil</h3>
-          <label>Profese<select name="profession">
-            <option value="tram">Řidič tramvaje</option><option value="tram_instructor">Instruktor tramvaje</option>
-            <option value="bus">Řidič autobusu / trolejbusu</option><option value="bus_instructor">Instruktor autobusu / trolejbusu</option>
-            <option value="metro">Strojvedoucí metra</option><option value="metro_instructor">Instruktor metra</option>
-          </select></label>
-          <label>Průměrný hodinový výdělek v Kč<input name="average_hourly" type="number" step="0.01" min="0.01" required></label>
-          <label>Individuální hodinový tarif v Kč (volitelné)<input name="individual_tariff" type="number" step="0.01" min="0.01"></label>
-          <label class="shift-check"><input name="uneven" type="checkbox" checked> Nerovnoměrná pracovní doba</label>
-          <button type="submit">Uložit mzdový profil</button>
-        </form>
-      </section>
-      <dialog id="shift-editor" class="card">
-        <form id="shift-form">
-          <h2 id="shift-editor-title"></h2>
-          <label>Typ dne<select name="status"><option value="work">Služba</option><option value="reserve">Záloha</option><option value="off">Volno</option><option value="leave">Dovolená</option></select></label>
-          <div id="shift-segments-editor">
-            <label class="shift-check"><input name="split_shift" type="checkbox"> Dělená směna podle rozpisu</label>
-            <div id="shift-segments"></div>
-            <details id="shift-premiums" data-permission="shifts.pay">
-              <summary>Potvrzené příplatky v minutách</summary>
-              <p class="muted">Vyplň jen dobu, za kterou ti přísluší příplatek. Práci ve svátek zadávej, pokud je sjednán příplatek místo volna.</p>
-              <div class="shift-premium-grid">
-                <label>Přesčas s příplatkem<input type="number" min="0" max="2880" name="overtime"></label>
-                <label>Svátek s příplatkem<input type="number" min="0" max="2880" name="holiday"></label>
-                <label>Historický dvounápravový vůz<input type="number" min="0" max="2880" name="historic"></label>
-                <label>Řízení trolejbusu<input type="number" min="0" max="2880" name="trolley"></label>
-              </div>
-            </details>
-            <button id="shift-add-segment" class="secondary" type="button">Přidat časový úsek</button>
+        <p id="progress-error" class="status" role="status"></p>
+        <details><summary>Záznamy výkonu a přestávek</summary><ol id="progress-history"></ol></details>
+        <p class="data-credit">Záznamy se ukládají do tohoto prohlížeče. Zdroje polohy a jízdních řádů <a href="https://pid.cz/o-systemu/opendata/">PID</a>.</p>
+        </section>
+      </div>
+      <dialog id="progress-panel" aria-labelledby="progress-panel-title" class="cab-panel">
+        <div class="cab-layout">
+          <header class="cab-header">
+            <div><h2 id="progress-panel-title">Palubní panel iDriver</h2><p id="progress-panel-state"></p></div>
+            <time id="progress-panel-clock" aria-label="Pražský čas"></time>
+            <button type="button" class="secondary" id="progress-panel-close">Zavřít panel</button>
+          </header>
+          <div class="cab-grid">
+            <section class="cab-card cab-primary">
+              <h3 id="progress-panel-ride-label">Aktuální jízda</h3>
+              <p class="cab-value" id="progress-panel-line"></p>
+              <p id="progress-panel-order"></p>
+              <p id="progress-panel-destination"></p>
+            </section>
+            <section class="cab-card">
+              <h3>Nejbližší zastávka podle směny</h3>
+              <p class="cab-value" id="progress-panel-stop"></p>
+              <p id="progress-panel-stop-time"></p>
+            </section>
+            <section class="cab-card">
+              <h3>Co následuje</h3>
+              <p class="cab-value" id="progress-panel-next"></p>
+              <p id="progress-panel-next-time"></p>
+            </section>
+            <section class="cab-card">
+              <h3>Vůz a živá poloha</h3>
+              <label>Evidenční číslo vozu<select id="progress-panel-vehicle"></select></label>
+              <p id="progress-panel-live"></p>
+            </section>
           </div>
-          <label class="shift-note">Poznámka<input name="note" maxlength="600"></label>
-          <p id="shift-editor-status" class="status" role="status"></p>
-          <div class="shift-actions">
-            <button type="submit">Uložit službu</button><button type="button" id="shift-cancel" class="secondary">Zavřít</button>
+          <div class="progress-actions" data-permission="progress.record">
+            <button type="button" id="progress-panel-start">Nastoupit na výkon</button>
+            <button type="button" id="progress-panel-break_start" class="secondary">Zahájit BP</button>
+            <button type="button" id="progress-panel-break_end" class="secondary">Ukončit BP</button>
+            <button type="button" id="progress-panel-finish" class="secondary">Ukončit výkon</button>
           </div>
-        </form>
+          <p id="progress-panel-error" class="status" role="status"></p>
+          <p class="data-credit">Plán z konceptu směny. Živé údaje <a href="https://pid.cz/o-systemu/opendata/">PID</a>.</p>
+        </div>
       </dialog>
     </section>
     <section id="view-no-access" class="card detail" hidden><h1>Žádné dostupné funkce</h1><p class="muted">Přístup k funkcím vám nastaví správce.</p></section>
   </section>
 </main>
-<section id="shift-print" aria-label="Výkaz služeb"></section>
 <footer><span>iDriver</span><span><a href="https://pid.cz/o-systemu/opendata/">Jízdní řády © PID / ROPID a IDSK</a> · <a href="https://www.openstreetmap.org/copyright">© přispěvatelé OpenStreetMap</a></span></footer>
 </body>
 </html>
