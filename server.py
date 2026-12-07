@@ -308,7 +308,7 @@ def application(environ, start):
         return reply(start, status, body, headers=headers)
 
     if method == 'GET' and path == '/health':
-        return send('200 OK', {'status': 'ok'})
+        return send('200 OK', {'status': 'ok'}, [('Access-Control-Allow-Origin', '*')])
     if os.getenv('IDRIVER_MAINTENANCE') == '1':
         if method == 'GET' and path in ('/style.css', '/logo.svg'):
             mime = 'text/css' if path == '/style.css' else 'image/svg+xml'
