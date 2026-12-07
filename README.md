@@ -32,6 +32,10 @@ Pro spuštění aplikace stačí publishable klíč. Správcovský klíč použ�
 2. Při nastavení vyplňte `SUPABASE_URL` a `SUPABASE_PUBLISHABLE_KEY`.
 3. Při sestavení se stáhnou jízdní řády PID a připraví se SQLite databáze. Pro ručně vytvořenou službu nastavte Build Command na `pip install -r requirements.txt && python manage.py import-feed` a Start Command na `python run_render.py`. Běžící služba aktualizuje data každých šest hodin, při chybě každých pět minut. Stav samotného serveru je dostupný na `/health`.
 
+Import snímků na Renderu pracuje s PNG, JPEG a HEIC. Sestavení stáhne ověřené české a anglické modely Tesseractu. Snímky zpracovává server iDriveru a po rozpoznání odstraní dočasný soubor. Před převzetím vždy zkontrolujte náhled rozpoznaných údajů.
+
+Pro živou polohu vozů nastavte v prostředí Renderu `GOLEMIO_API_KEY`. Pro ukládání konceptů použijte migraci `supabase/shift-builder.sql` v již nakonfigurovaném projektu Supabase. Správa účtů vyžaduje `SUPABASE_SECRET_KEY`.
+
 ## Co pokrývají data
 
 - Jízdní řády tvoří celý dostupný výběr tramvají, autobusů, trolejbusů a metra ve zdroji PID, včetně regionálních spojů a jiných dopravců, které lze vyhledat názvem dopravce. Výběr data respektuje provozní kalendář, přidané a zrušené spoje. Časy označené např. `25:10` patří k následujícímu kalendářnímu dni v rámci zvoleného provozního dne.

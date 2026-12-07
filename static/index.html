@@ -71,6 +71,9 @@
   <section id="dashboard" hidden inert>
     <div class="workspace-navigation">
     <nav class="sidebar" aria-label="Hlavní navigace">
+      <div class="nav-group" role="group" aria-label="Úvod">
+        <a href="#uvod" data-view="uvod"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m3 11 9-7 9 7M5 10v10h14V10m-9 10v-6h4v6"/></svg><span>Úvod</span></a>
+      </div>
       <div class="nav-group" role="group" aria-label="Doprava">
         <span class="nav-group-label" aria-hidden="true">Doprava</span>
         <a href="#linky" data-view="linky" data-permission="lines.view"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 19h8a4 4 0 0 0 0-8h-1a3 3 0 0 1 0-6h9"/></svg><span>Linky a trasy</span></a>
@@ -106,7 +109,24 @@
       <ul id="workspace-results"></ul>
       <p id="workspace-no-results" class="muted" hidden>Žádná odpovídající sekce.</p>
     </dialog>
-    <section id="view-linky" class="dashboard-content" aria-labelledby="lines-title">
+    <section id="view-uvod" class="dashboard-content" aria-labelledby="home-title" hidden>
+      <div class="heading"><h1 id="home-title">Úvod</h1></div>
+      <div class="home-workspace">
+        <section class="card detail home-map-card" aria-labelledby="home-map-title">
+          <div class="home-map-heading">
+            <h2 id="home-map-title">Tramvaje na mapě</h2>
+            <a id="home-map-link" href="https://mapa.pid.cz/" target="_blank" rel="noopener noreferrer">Otevřít Mapu PID ↗</a>
+          </div>
+          <p class="muted">V mapě můžeš hledat podle linky, pořadí nebo evidenčního čísla vozu.</p>
+          <iframe id="home-pid-map" title="Živá Mapa PID s vyhledáváním vozidel" referrerpolicy="no-referrer"></iframe>
+        </section>
+        <section class="card detail home-shortcuts" aria-labelledby="home-shortcuts-title" hidden>
+          <h2 id="home-shortcuts-title">Rychlý přístup</h2>
+          <div id="home-links"></div>
+        </section>
+      </div>
+    </section>
+    <section id="view-linky" class="dashboard-content" aria-labelledby="lines-title" hidden>
       <div class="lines-heading">
         <h1 id="lines-title">Linky a trasy</h1>
         <div class="line-data-info">

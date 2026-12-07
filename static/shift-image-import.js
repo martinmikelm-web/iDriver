@@ -92,13 +92,16 @@ const importField = id => byId('builder-import-' + id);
 let imageDrafts = [], imageGeneration = 0, importOwner;
 function readPrintedRoster(text, boxes, date) {
   const searchable = normalize(text);
-  const identity = searchable.match(/\blinka\s*:\s*(\d{1,3})\s+poradi\s*:\s*(\d{1,2})\s+provozovna\s*:\s*/);
-  if (!identity) return null;
-  const [, line, number] = identity;
-  const run = number.padStart(2, '0');
-  const depot = builderDepots.find(name => searchable.slice(identity.index + identity[0].length).startsWith(normalize(name)));
-  const vehicle = text.match(/Typ vozu\s*:\s*([\w.\-]+)\s*(\/G\/)?/i);
   const radio = searchable.match(/\bkgx\s*(8)(\d{1,3})\s*\/\s*(\d{1,2})\b/);
+  const identity = searchable.match(/\blinka\s*:\s*(\d{1,3})\s+poradi\s*:\s*(\d{1,2})\s+provozovna\s*:\s*/);
+  const header = searchable.match(/\bporadi\s*:\s*(\d{1,2})\s+provozovna\s*:\s*/);
+  const line = identity?.[1] || radio?.[2];
+  const number = identity?.[2] || header?.[1];
+  if (!line || !number || (!identity && (!header || Number(radio[3]) !== Number(number)))) return null;
+  const run = number.padStart(2, '0');
+  const depotHeader = identity || header;
+  const depot = builderDepots.find(name => searchable.slice(depotHeader.index + depotHeader[0].length).startsWith(normalize(name)));
+  const vehicle = text.match(/Typ vozu\s*:\s*([\w.\-]+)\s*(\/G\/)?/i);
   const validFrom = searchable.match(/plati od\s*:\s*(\d{1,2}\.\s*\d{1,2}\.\s*20\d{2})/)?.[1];
   const stopSpellings = new Map([
     ['spojovaci', 'Spojovací'], ['strazni', 'Strážní'],

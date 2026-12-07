@@ -178,6 +178,7 @@ function showDashboard(profile) {
   byId('dashboard').hidden = false;
   byId('dashboard').removeAttribute('inert');
   if (can('presence.self')) startPresence();
+  history.replaceState(history.state, '', '#uvod');
   showView();
 }
 function renderSignedIn(profile) {
@@ -231,18 +232,54 @@ document.addEventListener('visibilitychange', () => {
 });
 function requestedView() {
   const requested = location.hash.slice(1);
-  if (!sessionProfile) return 'linky';
+  if (!sessionProfile) return 'uvod';
   if (requested === 'opravneni' && can('permissions.view')) return requested;
-  const available = viewLinks.filter(link => can(link.dataset.permission));
+  const available = viewLinks.filter(canOpenWorkspaceLink);
   return available.find(link => link.dataset.view === requested)?.dataset.view
     || available[0]?.dataset.view || 'no-access';
+}
+function canOpenWorkspaceLink(link) {
+  return !link.hidden && (!link.dataset.permission || link.dataset.permission.split('|').some(can));
+}
+const homeDescriptions = {
+  linky: 'Jízdní řády, zastávky a odjezdy',
+  koleje: 'Koleje, výhybky a návěstidla',
+  tramvaje: 'Katalog vozů a jejich závady',
+  'tvorba-smeny': 'Nová směna, koncepty a import',
+  'rozpis-smen': 'Naplánovat koncept na konkrétní den',
+  'prubeh-smeny': 'Nadcházející směny a přiřazené vozy',
+  ucet: 'Profil a údaje o přihlášení',
+  uzivatele: 'Uživatelské účty a jejich oprávnění',
+  'grapp.open': 'Mapa polohy vlaků',
+  'education.open': 'Portál Vzdělávání DPP',
+};
+function showHome() {
+  const frame = byId('home-pid-map');
+  if (!frame.hasAttribute('src')) frame.src = byId('home-map-link').href;
+  const tiles = [...document.querySelectorAll('.workspace-navigation .sidebar a')]
+    .filter(link => link.dataset.view !== 'uvod' && canOpenWorkspaceLink(link))
+    .map(link => {
+      const tile = link.cloneNode(true);
+      tile.removeAttribute('id');
+      tile.removeAttribute('aria-current');
+      const caption = document.createElement('span');
+      caption.className = 'home-link-label';
+      const title = tile.querySelector('span');
+      const detail = document.createElement('small');
+      detail.textContent = homeDescriptions[link.dataset.view || link.dataset.permission];
+      title.replaceWith(caption);
+      caption.append(title, detail);
+      return tile;
+    });
+  byId('home-links').replaceChildren(...tiles);
+  byId('home-shortcuts-title').parentElement.hidden = !tiles.length;
 }
 const workspaceSearch = byId('workspace-search-dialog');
 const workspaceQuery = byId('workspace-query');
 function filterWorkspace() {
   const filter = normalize(workspaceQuery.value.trim());
   const links = [...document.querySelectorAll('.workspace-navigation .sidebar a')].filter(link =>
-    !link.hidden && can(link.dataset.permission) &&
+    canOpenWorkspaceLink(link) &&
     normalize(link.querySelector('span').textContent).includes(filter));
   byId('workspace-results').replaceChildren(...links.map(link => {
     const row = document.createElement('li');
@@ -277,6 +314,8 @@ document.addEventListener('keydown', event => {
 });
 document.addEventListener('idriver:logout', () => {
   if (workspaceSearch.open) workspaceSearch.close();
+  byId('home-pid-map').removeAttribute('src');
+  byId('home-links').replaceChildren();
 });
 
 function displayView(view) {
@@ -302,7 +341,9 @@ function showView() {
   activeView = view;
   displayView(view);
   document.dispatchEvent(new CustomEvent('idriver:view', {detail: view}));
-  if (view === 'linky') {
+  if (view === 'uvod') {
+    showHome();
+  } else if (view === 'linky') {
     if (!linesLoaded) {
       linesLoaded = true;
       loadRoutes();

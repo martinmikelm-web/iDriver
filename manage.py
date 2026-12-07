@@ -1,5 +1,6 @@
 import argparse
 import getpass
+import os
 from urllib.error import HTTPError
 
 import transit
@@ -16,6 +17,9 @@ user.add_argument('--name', default='')
 args = parser.parse_args()
 
 if args.command == 'import-feed':
+    if os.getenv('RENDER') == 'true':
+        from roster_ocr_linux import prepare_models
+        prepare_models()
     if args.zip:
         transit.import_feed(args.zip)
     else:

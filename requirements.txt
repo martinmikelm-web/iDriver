@@ -1,1 +1,4 @@
 gunicorn>=23,<26
+tesserocr==2.13.0; sys_platform == "linux"
+Pillow>=11,<14; sys_platform == "linux"
+pillow-heif>=1,<2; sys_platform == "linux"
