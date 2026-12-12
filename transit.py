@@ -1,5 +1,8 @@
 """Read scheduled service from the official PID GTFS feed."""
 import csv
+from collections import defaultdict
+from heapq import heappop, heappush
+from math import ceil, hypot
 import json
 from functools import lru_cache
 import io
@@ -52,9 +55,11 @@ PLATFORM_LABELS = json.loads(RAIL_EXTRACT.with_name('pid-tram-platforms.json').r
 
 
 def platform_name(stop_id, name, lat, lon):
+    suffix = PLATFORM_LABELS.get(stop_id.removesuffix('P'))
+    if stop_id.removesuffix('P') in {f'U144Z{i}' for i in range(1, 7)} and suffix:
+        return name + '/' + suffix
     if is_loop_platform(lat, lon):
         return name + LOOP_SUFFIX
-    suffix = PLATFORM_LABELS.get(stop_id.removesuffix('P'))
     return name + '/' + suffix if suffix else name
 
 
@@ -235,80 +240,122 @@ def railway():
     return image
 
 
-def tram_timetable(day, route_id):
-    with closing(sqlite3.connect(DATABASE.resolve().as_uri() + '?mode=ro', uri=True)) as db:
-        db.row_factory = sqlite3.Row
-        first, last = feed_limits(db)
-        key = day.strftime('%Y%m%d')
-        if (first and key < first) or (last and key > last):
-            return []
-        active_services(db, day)
-        has_blocks = any(column['name'] == 'block_id' for column in db.execute('PRAGMA table_info(trips)'))
-        block_field = 't.block_id' if has_blocks else "''"
-        rows = db.execute(f"""
-            SELECT t.trip_id, t.trip_headsign, {block_field} block_id, s.stop_id, s.stop_name, s.stop_lat, s.stop_lon, st.arrival_time, st.departure_time
-            FROM active JOIN trips t USING(service_id) JOIN routes r USING(route_id)
-            JOIN stop_times st USING(trip_id) JOIN stops s USING(stop_id)
-            WHERE t.route_id = ? AND r.route_type = '0'
-            ORDER BY t.trip_id, cast(st.stop_sequence AS integer)
-        """, (route_id,))
-        trips = {}
-        for row in rows:
-            trip = trips.setdefault(row['trip_id'], {'direction': row['trip_headsign'] or '', 'stops': [],
-                                                   'block': row['block_id']})
-            name = platform_name(row['stop_id'], row['stop_name'], row['stop_lat'], row['stop_lon'])
-            trip['stops'].append([name, row['arrival_time'] or '', row['departure_time'] or ''])
-        blocks = {trip['block'] for trip in trips.values() if trip['block']}
-        if blocks:
-            db.execute('CREATE TEMP TABLE selected_blocks (block_id TEXT PRIMARY KEY)')
-            db.executemany('INSERT INTO selected_blocks VALUES (?)', ((block,) for block in blocks))
-            successors = db.execute("""
-                WITH first_stops AS (
-                    SELECT t.trip_id, t.block_id, r.route_short_name line, t.trip_headsign direction,
-                           s.stop_id, s.stop_name stop, s.stop_lat, s.stop_lon,
-                           coalesce(nullif(st.departure_time, ''), st.arrival_time) departure,
-                           row_number() OVER (PARTITION BY t.trip_id ORDER BY cast(st.stop_sequence AS integer)) seq
-                    FROM selected_blocks JOIN trips t USING(block_id) JOIN active USING(service_id)
-                    JOIN routes r USING(route_id) JOIN stop_times st USING(trip_id) JOIN stops s USING(stop_id)
-                    WHERE r.route_type = '0'
-                ), numbered AS (
-                    SELECT *, row_number() OVER (PARTITION BY block_id ORDER BY departure, trip_id) position
-                    FROM first_stops WHERE seq = 1 AND departure <> ''
-                )
-                SELECT previous.trip_id, next.line, next.direction, next.stop, next.departure,
-                       next.stop_id, next.stop_lat, next.stop_lon
-                FROM numbered previous JOIN numbered next
-                  ON next.block_id = previous.block_id AND next.position = previous.position + 1
-            """)
-            for row in successors:
-                if row['trip_id'] in trips:
-                    continuation = {key: row[key] for key in ('line', 'direction', 'departure')}
-                    continuation['stop'] = platform_name(row['stop_id'], row['stop'], row['stop_lat'], row['stop_lon'])
-                    trips[row['trip_id']]['continuation'] = continuation
-        return list(trips.values())
+def _track_distance(a, b):
+    return hypot((a[0] - b[0]) * 111200, (a[1] - b[1]) * 71500)
 
 
-def stop_positions(names):
-    raw_names = list(dict.fromkeys(name.split('/', 1)[0] if '/' in name else name for name in names))
-    groups = {}
+def _track_cell(point):
+    return int(point[0] * 2000), int(point[1] * 2000)
+
+
+@lru_cache(maxsize=1)
+def _tram_track_graph():
+    graph = defaultdict(dict)
+    for start, end, _ in _loop_edges()[1]:
+        count = ceil(_track_distance(start, end) / 12)
+        previous = tuple(start)
+        for step in range(1, count + 1):
+            node = tuple(end) if step == count else tuple(
+                a + (b - a) * step / count for a, b in zip(start, end))
+            graph[previous][node] = graph[node][previous] = _track_distance(previous, node)
+            previous = node
+    cells = defaultdict(list)
+    for node in graph:
+        cells[_track_cell(node)].append(node)
+    return graph, cells
+
+
+@lru_cache(maxsize=8192)
+def _closest_tram_node(point):
+    _, cells = _tram_track_graph()
+    y, x = _track_cell(point)
+    nearby = (node for dy in range(-2, 3) for dx in range(-2, 3)
+              for node in cells.get((y + dy, x + dx), ()))
+    node = min(nearby, key=lambda n: _track_distance(n, point), default=None)
+    return node if node and _track_distance(node, point) <= 35 else None
+
+
+@lru_cache(maxsize=8192)
+def _tram_track_path(start, end):
+    graph, _ = _tram_track_graph()
+    limit = min(6500, max(180, 2.8 * _track_distance(start, end)))
+    queue = [(_track_distance(start, end), 0, start)]
+    distance = {start: 0}
+    previous = {}
+    while queue:
+        _, length, node = heappop(queue)
+        if node == end:
+            path = [end]
+            while path[-1] != start:
+                path.append(previous[path[-1]])
+            return path[::-1]
+        if length != distance[node]:
+            continue
+        for neighbor, weight in graph[node].items():
+            candidate = length + weight
+            priority = candidate + _track_distance(neighbor, end)
+            if priority <= limit and candidate < distance.get(neighbor, float('inf')):
+                distance[neighbor] = candidate
+                previous[neighbor] = node
+                heappush(queue, (priority, candidate, neighbor))
+    return []
+
+
+def tram_observed_track(points):
+    segments = []
+    missing = 0
+    if len(points) < 2:
+        return segments, missing
+    try:
+        nodes = [_closest_tram_node((p['latitude'], p['longitude'])) for p in points]
+    except (OSError, ValueError, KeyError):
+        return segments, len(points) - 1
+    for start, end in zip(nodes, nodes[1:]):
+        if start is None or end is None:
+            missing += 1
+        elif start != end:
+            path = _tram_track_path(start, end)
+            if path:
+                segments.append(path)
+            else:
+                missing += 1
+    return segments, missing
+
+
+def tram_trip_stops(trip_id):
+    if not DATABASE.is_file():
+        return []
     with closing(sqlite3.connect(DATABASE.resolve().as_uri() + '?mode=ro', uri=True)) as db:
-        for index in range(0, len(raw_names), 400):
-            batch = raw_names[index:index + 400]
-            placeholders = ','.join('?' for _ in batch)
-            rows = db.execute(f"""
-                SELECT DISTINCT stop_id, stop_name, stop_lat, stop_lon
-                FROM stops WHERE stop_name IN ({placeholders})
-                    AND CAST(stop_lat AS REAL) BETWEEN 49.8 AND 50.3
-                    AND CAST(stop_lon AS REAL) BETWEEN 14 AND 15
-            """, batch)
-            for stop_id, name, lat, lon in rows:
-                variant = platform_name(stop_id, name, lat, lon)
-                point = (float(lat), float(lon))
-                groups.setdefault(variant, set()).add(point)
-                if name != variant:
-                    groups.setdefault(name, set()).add(point)
-    return {name: [sum(positions) / len(positions) for positions in zip(*groups[name])]
-            for name in names if name in groups}
+        return [
+            dict(id=stop_id, sequence=sequence, name=name, latitude=float(lat),
+                 longitude=float(lon), planned_arrival=arrival, planned_departure=departure)
+            for stop_id, sequence, name, lat, lon, arrival, departure in db.execute("""
+                SELECT stop_id, CAST(stop_sequence AS INTEGER), stop_name,
+                       stop_lat, stop_lon, arrival_time, departure_time
+                FROM stop_times JOIN stops USING(stop_id)
+                WHERE trip_id = ? ORDER BY CAST(stop_sequence AS INTEGER)
+            """, (trip_id,))
+        ]
+
+
+def stop_location_by_id(stop_id):
+    if not DATABASE.is_file():
+        return {}
+    with closing(sqlite3.connect(DATABASE.resolve().as_uri() + '?mode=ro', uri=True)) as db:
+        row = db.execute('SELECT stop_lat, stop_lon FROM stops WHERE stop_id = ? LIMIT 1', (stop_id,)).fetchone()
+        return dict(latitude=float(row[0]), longitude=float(row[1])) if row else {}
+
+
+def tram_trip_shape(trip_id):
+    if not DATABASE.is_file():
+        return []
+    with closing(sqlite3.connect(DATABASE.resolve().as_uri() + '?mode=ro', uri=True)) as db:
+        return [[float(lat), float(lon)] for lat, lon in db.execute("""
+            SELECT shape_pt_lat, shape_pt_lon
+            FROM trips JOIN routes USING(route_id) JOIN shapes USING(shape_id)
+            WHERE trip_id = ? AND route_type = '0'
+            ORDER BY CAST(shape_pt_sequence AS INTEGER)
+        """, (trip_id,))]
 
 
 def stop_name_by_id(stop_id):

@@ -32,9 +32,7 @@ Pro spuštění aplikace stačí publishable klíč. Správcovský klíč použ�
 2. Při nastavení vyplňte `SUPABASE_URL` a `SUPABASE_PUBLISHABLE_KEY`.
 3. Při sestavení se stáhnou jízdní řády PID a připraví se SQLite databáze. Pro ručně vytvořenou službu nastavte Build Command na `pip install -r requirements.txt && python manage.py import-feed` a Start Command na `python run_render.py`. Běžící služba aktualizuje data každých šest hodin, při chybě každých pět minut. Stav samotného serveru je dostupný na `/health`.
 
-Import snímků na Renderu pracuje s PNG, JPEG a HEIC. Sestavení stáhne ověřené české a anglické modely Tesseractu. Snímky zpracovává server iDriveru a po rozpoznání odstraní dočasný soubor. Před převzetím vždy zkontrolujte náhled rozpoznaných údajů.
-
-Pro živou polohu vozů nastavte v prostředí Renderu `GOLEMIO_API_KEY`. Pro ukládání konceptů použijte migraci `supabase/shift-builder.sql` v již nakonfigurovaném projektu Supabase. Správa účtů vyžaduje `SUPABASE_SECRET_KEY`.
+Pro živou polohu vozů nastavte v prostředí Renderu `GOLEMIO_API_KEY`. Správa účtů vyžaduje `SUPABASE_SECRET_KEY`.
 
 ## Co pokrývají data
 
@@ -77,3 +75,24 @@ V Supabase SQL Editoru spusťte `supabase/permissions.sql` po nastavení kolejov
 - Správce má přístup ke všem funkcím. Správa účtů a oprávnění je vyhrazena správci. Přihlášení a odhlášení zůstává dostupné všem. Starší účty převezmou roli podle stávající správy a způsobu přihlášení, dokud správce roli nezmění.
 
 Novou funkci přidejte do `permissions.json` s unikátním klíčem, českým názvem, skupinou a výchozími rolemi. Stejný klíč použijte na ovládacím prvku a ve všech serverových operacích, které jej obsluhují. Záložka Oprávnění funkci načte z registru automaticky. Pokud funkce poskytuje přímý přístup přes Supabase, doplňte také kontrolu v příslušném SQL.
+
+## Archiv vypravení tramvají
+
+Mobilní tabla dodávají karty vozů a archiv vypravení. Běžící lokální server i Render načítají celý veřejný seznam karet přibližně každých 30 minut. Neúspěšný import se zkouší znovu po pěti minutách. Ruční import ve VS Code zůstává dostupný pro diagnostiku.
+
+V Supabase SQL Editoru spusť `supabase/mobilni-tabla.sql`. Server používá `SUPABASE_URL` a `SUPABASE_SECRET_KEY` k uložení a obnovení kopie archivu po restartu. Render Free během uspání obnovu Mobilních tabel neprovádí. Pro sběr z Mobilních tabel i při vypnutém webu musí běžet stejný importér v trvale dostupném prostředí.
+
+### Průběžný archiv Golemia
+
+1. V Supabase Vault vytvoř tajemství `idriver_golemio_key` s hodnotou stávajícího API klíče.
+2. V SQL Editoru spusť `supabase/tram-observations.sql`. Úloha běží každou minutu. Výsledek prvního požadavku se zpracuje při druhém průchodu.
+3. Pro kontrolu spusť v SQL Editoru:
+
+   ```sql
+   select requested_at, finished_at, outcome, observations
+   from idriver_collector.requests order by requested_at desc limit 10;
+   ```
+
+4. Server iDriveru potřebuje stávající `SUPABASE_URL` a serverový `SUPABASE_SECRET_KEY`. V archivu vypravení vyhledej vybraný den. Zaznamenané jízdy jsou pod samostatným nadpisem Golemio.
+
+Hlášení se ukládají do Supabase i při vypnutém webu. Záznam GPS bodů závisí na pokrytí Golemia a intervalu snímání. Den se odvozuje z pražského data zahájení spoje v Golemiu a záznamy po půlnoci zůstávají u stejného spoje. Úplná hlášení jsou v detailu jízdy dostupná od aktualizace sběru. Skutečné časy zastávek využívají zaznamenanou odchylku příjezdu nebo odjezdu. Sběr nedoplňuje historické mezery ani neověřené výjezdy a zátahy. Při dlouhodobém provozu sleduj velikost tabulky `idriver_collector.tram_positions`.

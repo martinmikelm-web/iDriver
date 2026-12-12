@@ -6,7 +6,7 @@
       "type": "process",
       "command": "python3",
       "args": [
-        "server.py"
+        "run_local.py"
       ],
       "options": {
         "cwd": "${workspaceFolder}"
@@ -20,6 +20,18 @@
       "args": [
         "manage.py",
         "import-feed"
+      ],
+      "options": {
+        "cwd": "${workspaceFolder}"
+      },
+      "problemMatcher": []
+    },
+    {
+      "label": "iDriver: obnovit archiv Mobilních tabel",
+      "type": "process",
+      "command": "python3",
+      "args": [
+        "tram_archive.py"
       ],
       "options": {
         "cwd": "${workspaceFolder}"

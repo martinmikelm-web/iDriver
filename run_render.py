@@ -5,7 +5,7 @@ import time
 from gunicorn.app.base import BaseApplication
 
 import transit
-from server import application
+from server import application, refresh_mobilni_archive, supabase_json, SUPABASE_URL, AUTH_SECRET
 
 
 def refresh_loop():
@@ -21,6 +21,8 @@ def refresh_loop():
 
 def start_import(_worker):
     threading.Thread(target=refresh_loop, daemon=True).start()
+    threading.Thread(target=refresh_mobilni_archive,
+                     args=(supabase_json, SUPABASE_URL, AUTH_SECRET), daemon=True).start()
 
 
 class RenderApp(BaseApplication):

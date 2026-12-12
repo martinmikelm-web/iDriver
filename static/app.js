@@ -24,6 +24,14 @@ const routeModeColors = {tram: '#ab3941', metro: '#3c57a5', bus: '#18654d'};
 const lineModeButtons = [...document.querySelectorAll('[data-line-mode]')];
 let accountPage = 1, accountRequest = 0, accountViewVersion = 0;
 const viewLinks = [...document.querySelectorAll('.sidebar a[data-view]')];
+const accountFlyout = byId('accounts-flyout');
+const accountFlyoutLinks = [...byId('account-tabs').querySelectorAll('a')].map(tab => {
+  const link = tab.cloneNode(true);
+  link.removeAttribute('id');
+  accountFlyout.append(link);
+  return [tab, link];
+});
+
 let activeView = null, linesLoaded = false, railMap, railLayer, railDraft, railPoint;
 let railRequest = 0, railSaving = false, railVectorRequest;
 let railTracks = [], railPreviewBearing, railSignalBearing;
@@ -135,7 +143,6 @@ function showLogin(message = '') {
   byId('signed-in').hidden = true;
   byId('header-status').textContent = '';
   byId('signed-in-name').textContent = '';
-  byId('user-accounts-link').hidden = true;
   sessionProfile = null;
   document.dispatchEvent(new Event('idriver:logout'));
   updateContentLoading();
@@ -187,7 +194,6 @@ function renderSignedIn(profile) {
   byId('public-role').hidden = profile.role !== 'public';
   byId('admin-badge').hidden = accessRole(profile) !== 'admin';
   byId('signed-in').hidden = false;
-  byId('user-accounts-link').hidden = !profile.admin;
 }
 function setPresenceBadge(badge, online) {
   badge.dataset.status = online === true ? 'online' : online === false ? 'offline' : 'unknown';
@@ -230,55 +236,33 @@ window.addEventListener('offline', () => setPresenceBadge(byId('own-presence'), 
 document.addEventListener('visibilitychange', () => {
   if (!document.hidden) updatePresence();
 });
+function canReviewRegistrations() {
+  return sessionProfile?.admin && can('accounts.view') && can('accounts.create');
+}
 function requestedView() {
   const requested = location.hash.slice(1);
   if (!sessionProfile) return 'uvod';
+  if (requested === 'ucet' && can('profile.view')) return requested;
+  if (requested === 'uzivatele' && can('accounts.view')) return requested;
+  if (requested === 'registrace' && canReviewRegistrations()) return requested;
   if (requested === 'opravneni' && can('permissions.view')) return requested;
   const available = viewLinks.filter(canOpenWorkspaceLink);
-  return available.find(link => link.dataset.view === requested)?.dataset.view
+  const view = available.find(link => link.dataset.view === requested)?.dataset.view
     || available[0]?.dataset.view || 'no-access';
+  return view === 'ucty' ? (can('profile.view') ? 'ucet' : can('accounts.view') ? 'uzivatele' : 'opravneni') : view;
 }
 function canOpenWorkspaceLink(link) {
   return !link.hidden && (!link.dataset.permission || link.dataset.permission.split('|').some(can));
 }
-const homeDescriptions = {
-  linky: 'Jízdní řády, zastávky a odjezdy',
-  koleje: 'Koleje, výhybky a návěstidla',
-  tramvaje: 'Katalog vozů a jejich závady',
-  'tvorba-smeny': 'Nová směna, koncepty a import',
-  'rozpis-smen': 'Naplánovat koncept na konkrétní den',
-  'prubeh-smeny': 'Nadcházející směny a přiřazené vozy',
-  ucet: 'Profil a údaje o přihlášení',
-  uzivatele: 'Uživatelské účty a jejich oprávnění',
-  'grapp.open': 'Mapa polohy vlaků',
-  'education.open': 'Portál Vzdělávání DPP',
-};
 function showHome() {
   const frame = byId('home-pid-map');
   if (!frame.hasAttribute('src')) frame.src = byId('home-map-link').href;
-  const tiles = [...document.querySelectorAll('.workspace-navigation .sidebar a')]
-    .filter(link => link.dataset.view !== 'uvod' && canOpenWorkspaceLink(link))
-    .map(link => {
-      const tile = link.cloneNode(true);
-      tile.removeAttribute('id');
-      tile.removeAttribute('aria-current');
-      const caption = document.createElement('span');
-      caption.className = 'home-link-label';
-      const title = tile.querySelector('span');
-      const detail = document.createElement('small');
-      detail.textContent = homeDescriptions[link.dataset.view || link.dataset.permission];
-      title.replaceWith(caption);
-      caption.append(title, detail);
-      return tile;
-    });
-  byId('home-links').replaceChildren(...tiles);
-  byId('home-shortcuts-title').parentElement.hidden = !tiles.length;
 }
 const workspaceSearch = byId('workspace-search-dialog');
 const workspaceQuery = byId('workspace-query');
 function filterWorkspace() {
   const filter = normalize(workspaceQuery.value.trim());
-  const links = [...document.querySelectorAll('.workspace-navigation .sidebar a')].filter(link =>
+  const links = [...document.querySelectorAll('.workspace-navigation .sidebar a:not(.workspace-flyout a)')].filter(link =>
     canOpenWorkspaceLink(link) &&
     normalize(link.querySelector('span').textContent).includes(filter));
   byId('workspace-results').replaceChildren(...links.map(link => {
@@ -295,10 +279,31 @@ function openWorkspaceSearch() {
   if (!sessionProfile || workspaceSearch.open || document.querySelector('dialog[open]')) return;
   workspaceQuery.value = '';
   filterWorkspace();
+  const trigger = byId('workspace-search');
+  const mobile = window.matchMedia('(max-width: 780px)').matches;
+  if (mobile) {
+    const bounds = trigger.getBoundingClientRect();
+    workspaceSearch.style.setProperty('--workspace-menu-top', Math.max(12, bounds.bottom + 6) + 'px');
+  }
   workspaceSearch.showModal();
-  workspaceQuery.focus();
+  if (mobile) byId('workspace-menu-close').focus({preventScroll: true});
+  else workspaceQuery.focus();
 }
 byId('workspace-search').addEventListener('click', openWorkspaceSearch);
+let workspaceBackdropPress = false;
+function outsideWorkspacePanel(event) {
+  const box = workspaceSearch.getBoundingClientRect();
+  return event.target === workspaceSearch && (event.clientX < box.left || event.clientX > box.right ||
+    event.clientY < box.top || event.clientY > box.bottom);
+}
+workspaceSearch.addEventListener('pointerdown', event => {
+  workspaceBackdropPress = outsideWorkspacePanel(event);
+});
+workspaceSearch.addEventListener('click', event => {
+  if (workspaceBackdropPress && outsideWorkspacePanel(event)) workspaceSearch.close();
+  workspaceBackdropPress = false;
+});
+workspaceSearch.addEventListener('close', () => { workspaceBackdropPress = false; });
 workspaceQuery.addEventListener('input', filterWorkspace);
 workspaceQuery.addEventListener('keydown', event => {
   if (event.key !== 'Enter') return;
@@ -315,16 +320,29 @@ document.addEventListener('keydown', event => {
 document.addEventListener('idriver:logout', () => {
   if (workspaceSearch.open) workspaceSearch.close();
   byId('home-pid-map').removeAttribute('src');
-  byId('home-links').replaceChildren();
 });
 
 function displayView(view) {
-  const root = view === 'opravneni' ? 'uzivatele' : view;
+  const accountTabs = {ucet: 'profile-tab', uzivatele: 'accounts-tab',
+    registrace: 'registration-tab', opravneni: 'permissions-tab'};
+  const root = Object.hasOwn(accountTabs, view) ? 'ucty' : view;
+  byId('view-ucet').hidden = view !== 'ucet';
+  byId('view-uzivatele').hidden = root !== 'ucty' || view === 'ucet';
+  byId('profile-tab').setAttribute('aria-current', view === 'ucet' ? 'page' : 'false');
   byId('view-no-access').hidden = root !== 'no-access';
   byId('account-overview').hidden = view !== 'uzivatele';
+  byId('registration-view').hidden = view !== 'registrace';
+  byId('registration-tab').hidden = !canReviewRegistrations();
+  byId('registration-tab').setAttribute('aria-current', view === 'registrace' ? 'page' : 'false');
+  if (view !== 'registrace') byId('registration-list').replaceChildren();
   byId('permission-view').hidden = view !== 'opravneni';
   byId('accounts-tab').setAttribute('aria-current', view === 'uzivatele' ? 'page' : 'false');
   byId('permissions-tab').setAttribute('aria-current', view === 'opravneni' ? 'page' : 'false');
+  for (const [tab, link] of accountFlyoutLinks) {
+    link.hidden = tab.hidden;
+    link.setAttribute('aria-current', tab.id === accountTabs[view] ? 'page' : 'false');
+  }
+
   for (const link of viewLinks) {
     const current = link.dataset.view === root;
     byId('view-' + link.dataset.view).hidden = !current;
@@ -358,11 +376,15 @@ function showView() {
     renderProfile(sessionProfile);
   } else if (view === 'uzivatele') {
     loadAccounts(1);
+  } else if (view === 'registrace') {
+    loadRegistrationRequests(1);
   } else if (view === 'opravneni') {
     loadPermissionSettings();
   }
 }
 window.addEventListener('hashchange', showView);
+
+
 byId('login-form').addEventListener('submit', async event => {
   event.preventDefault();
   const button = event.currentTarget.querySelector('button');
@@ -383,6 +405,63 @@ byId('login-form').addEventListener('submit', async event => {
     byId('login-status').textContent = error.message;
   } finally {
     button.disabled = false;
+  }
+});
+const registrationDialog = byId('registration-dialog');
+byId('registration-info-open').addEventListener('click', () => byId('registration-info-dialog').showModal());
+const registrationForm = byId('registration-form');
+const registrationEmployment = registrationForm.elements.namedItem('employment');
+const registrationFormStatus = byId('registration-form-status');
+let registrationSubmitting = false;
+
+function syncRegistrationFields() {
+  const employee = registrationEmployment.value === 'employee';
+  const nickname = registrationForm.elements.namedItem('nickname');
+  byId('registration-nickname').hidden = employee;
+  byId('registration-nickname-hint').hidden = employee;
+  nickname.required = !employee;
+  nickname.disabled = employee;
+  const fields = byId('registration-employee');
+  fields.hidden = !employee;
+  for (const input of fields.querySelectorAll('input')) {
+    input.required = employee;
+    input.disabled = !employee;
+  }
+}
+registrationEmployment.addEventListener('change', syncRegistrationFields);
+byId('registration-open').addEventListener('click', () => {
+  registrationForm.reset();
+  registrationFormStatus.textContent = '';
+  syncRegistrationFields();
+  registrationDialog.showModal();
+});
+byId('registration-close').addEventListener('click', () => registrationDialog.close());
+registrationDialog.addEventListener('cancel', event => {
+  if (registrationSubmitting) event.preventDefault();
+});
+registrationDialog.addEventListener('close', () => {
+  registrationForm.elements.namedItem('password').value = '';
+});
+registrationForm.addEventListener('submit', async event => {
+  event.preventDefault();
+  if (registrationSubmitting) return;
+  const data = Object.fromEntries(new FormData(registrationForm));
+  const buttons = [...registrationForm.querySelectorAll('button')];
+  registrationSubmitting = true;
+  buttons.forEach(button => { button.disabled = true; });
+  registrationFormStatus.textContent = 'Odesílám žádost…';
+  try {
+    await api('registrations', {
+      method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify(data),
+    });
+    byId('identifier').value = data.employment === 'employee' ? data.employee_number : data.nickname;
+    byId('login-status').textContent = 'Žádost byla odeslána. Přihlásíš se po schválení správcem.';
+    registrationDialog.close();
+  } catch (error) {
+    registrationFormStatus.textContent = error.message;
+  } finally {
+    registrationSubmitting = false;
+    buttons.forEach(button => { button.disabled = false; });
   }
 });
 byId('logout').addEventListener('click', async event => {
@@ -410,6 +489,98 @@ function accountType(profile) {
 const profileDate = value => value
   ? new Intl.DateTimeFormat('cs-CZ', {dateStyle: 'medium', timeStyle: 'short', timeZone: 'Europe/Prague'}).format(new Date(value))
   : '—';
+
+let registrationPage = 1;
+let registrationRequest = 0;
+const registrationStates = {
+  pending: 'Čeká na schválení',
+  approved: 'Schválená',
+  rejected: 'Zamítnutá',
+};
+
+function registrationNode(tag, text, className) {
+  const element = document.createElement(tag);
+  if (text) element.textContent = text;
+  if (className) element.className = className;
+  return element;
+}
+
+function renderRegistration(entry) {
+  const item = registrationNode('li', '', 'card detail');
+  const employee = entry.employment === 'employee';
+  const info = registrationNode('dl', '', 'registration-details');
+  const fields = [
+    ['Stav', registrationStates[entry.status]],
+    ['Podáno', profileDate(entry.created_at)],
+    ['Zaměstnanec DPP', employee ? 'Ano' : 'Ne'],
+    ['Adresa', entry.address],
+    ['Heslo', 'Nastaveno'],
+  ];
+  if (entry.nickname) fields.push(['Přezdívka', entry.nickname]);
+  if (employee) fields.push(['Osobní číslo', entry.employee_number], ['Pozice', entry.position]);
+  for (const [label, value] of fields) {
+    const field = registrationNode('div');
+    field.append(registrationNode('dt', label), registrationNode('dd', value || '—'));
+    info.append(field);
+  }
+  item.append(registrationNode('h3', [entry.first_name, entry.last_name].join(' ')), info);
+  if (entry.status === 'pending') {
+    const actions = registrationNode('div', '', 'account-form-actions');
+    const status = registrationNode('p', '', 'status');
+    status.setAttribute('role', 'status');
+    for (const [decision, label] of [['approved', 'Schválit'], ['rejected', 'Zamítnout']]) {
+      const button = registrationNode('button', label, decision === 'rejected' ? 'secondary' : '');
+      button.type = 'button';
+      button.addEventListener('click', async () => {
+        for (const action of actions.children) action.disabled = true;
+        status.textContent = 'Ukládám rozhodnutí…';
+        try {
+          await api('registrations', {
+            method: 'PUT', headers: {'Content-Type': 'application/json'},
+            body: JSON.stringify({id: entry.id, decision}),
+          });
+          if (item.isConnected && activeView === 'registrace') await loadRegistrationRequests(registrationPage);
+        } catch (error) {
+          status.textContent = error.message;
+          for (const action of actions.children) action.disabled = false;
+        }
+      });
+      actions.append(button);
+    }
+    item.append(actions, status);
+  }
+  return item;
+}
+
+async function loadRegistrationRequests(page) {
+  const request = ++registrationRequest;
+  const owner = sessionProfile;
+  const isCurrent = () => request === registrationRequest && sessionProfile === owner && activeView === 'registrace';
+  const list = byId('registration-list');
+  const status = byId('registration-status');
+  const prev = byId('registration-prev');
+  const next = byId('registration-next');
+  prev.disabled = next.disabled = true;
+  status.textContent = 'Načítám žádosti…';
+  list.replaceChildren();
+  try {
+    const result = await api('registrations?page=' + page);
+    if (!isCurrent()) return;
+    registrationPage = page;
+    list.replaceChildren(...result.requests.map(renderRegistration));
+    status.textContent = result.requests.length ? '' : 'Na této stránce nejsou žádné žádosti.';
+    prev.disabled = page === 1;
+    next.disabled = !result.has_more;
+  } catch (error) {
+    if (isCurrent()) {
+      status.textContent = error.message;
+      prev.disabled = registrationPage === 1;
+    }
+  }
+}
+
+byId('registration-prev').addEventListener('click', () => loadRegistrationRequests(registrationPage - 1));
+byId('registration-next').addEventListener('click', () => loadRegistrationRequests(registrationPage + 1));
 
 async function loadAccounts(page) {
   const request = ++accountRequest;
@@ -1605,3 +1776,144 @@ async function restoreSession() {
 byId('session-retry').addEventListener('click', restoreSession);
 displayView(requestedView());
 restoreSession();
+
+const driverLogForm = byId('driver-log-form');
+const driverLogStatus = byId('driver-log-status');
+const driverLogSaveStatus = byId('driver-log-save-status');
+const driverLogEntries = byId('driver-log-entries');
+const driverLogMore = byId('driver-log-more');
+const driverLogKinds = {emergency: 'Mimořádná událost', information: 'Informace',
+  incident: 'Incident', success: 'Co se povedlo'};
+const driverLogCancel = byId('driver-log-cancel');
+const driverLogSubmit = driverLogForm.querySelector('button[type="submit"]');
+let driverLogEditing = '';
+let driverLogRequest = 0;
+let driverLogOffset = 0;
+
+function resetDriverLogForm() {
+  driverLogEditing = '';
+  byId('driver-log-title').textContent = 'Nový záznam';
+  driverLogSubmit.textContent = 'Uložit záznam';
+  driverLogCancel.hidden = true;
+  driverLogForm.reset();
+  driverLogForm.elements.date.value = pragueToday();
+  driverLogForm.elements.time.value = new Intl.DateTimeFormat('cs-CZ', {
+    timeZone: 'Europe/Prague', hour: '2-digit', minute: '2-digit', hourCycle: 'h23',
+  }).format(new Date());
+}
+
+async function loadDriverLog(offset = 0) {
+  const request = ++driverLogRequest;
+  driverLogMore.disabled = true;
+  driverLogStatus.textContent = 'Načítám záznamy…';
+  try {
+    const {entries, has_more: hasMore} = await api('driver-log?' + new URLSearchParams({offset}));
+    if (request !== driverLogRequest) return;
+    if (!offset) driverLogEntries.replaceChildren();
+    for (const entry of entries) {
+      const row = document.createElement('li');
+      row.dataset.kind = entry.kind;
+      const metadata = document.createElement('div');
+      const kind = document.createElement('strong');
+      const timestamp = document.createElement('time');
+      const description = document.createElement('p');
+      metadata.className = 'driver-log-entry-meta';
+      kind.textContent = driverLogKinds[entry.kind];
+      timestamp.dateTime = entry.event_date + 'T' + entry.event_time;
+      timestamp.textContent = entry.event_date.split('-').reverse().join('. ') + ' · ' + entry.event_time.slice(0, 5);
+      description.textContent = entry.description;
+      metadata.append(kind, timestamp);
+      const actions = document.createElement('div');
+      actions.className = 'driver-log-entry-actions';
+      const edit = document.createElement('button');
+      const remove = document.createElement('button');
+      for (const [button, label] of [[edit, 'Upravit'], [remove, 'Smazat']]) {
+        button.type = 'button';
+        button.className = 'secondary';
+        button.textContent = label;
+        actions.append(button);
+      }
+      edit.addEventListener('click', () => {
+        if (driverLogSubmit.disabled) return;
+        driverLogEditing = entry.id;
+        byId('driver-log-title').textContent = 'Upravit záznam';
+        driverLogSubmit.textContent = 'Uložit změny';
+        driverLogCancel.hidden = false;
+        driverLogSaveStatus.textContent = '';
+        driverLogForm.elements.date.value = entry.event_date;
+        driverLogForm.elements.time.value = entry.event_time.slice(0, 5);
+        driverLogForm.elements.kind.value = entry.kind;
+        driverLogForm.elements.description.value = entry.description;
+        driverLogForm.elements.description.focus();
+      });
+      remove.addEventListener('click', async () => {
+        if (!window.confirm('Opravdu chceš smazat tento záznam?')) return;
+        const owner = sessionProfile?.id;
+        remove.disabled = true;
+        try {
+          await api('driver-log?' + new URLSearchParams({id: entry.id}), {method: 'DELETE'});
+          if (sessionProfile?.id !== owner) return;
+          if (driverLogEditing === entry.id) resetDriverLogForm();
+          row.remove();
+          await loadDriverLog();
+        } catch (error) {
+          if (sessionProfile?.id === owner) driverLogStatus.textContent = error.message;
+        } finally {
+          remove.disabled = false;
+        }
+      });
+      row.append(metadata, description, actions);
+      driverLogEntries.append(row);
+    }
+    driverLogOffset = offset + entries.length;
+    driverLogMore.hidden = !hasMore;
+    driverLogStatus.textContent = entries.length ? '' : 'Zatím nemáš žádné záznamy.';
+  } catch (error) {
+    if (request === driverLogRequest) {
+      driverLogStatus.textContent = error.message;
+    }
+  } finally {
+    if (request === driverLogRequest) driverLogMore.disabled = false;
+  }
+}
+
+driverLogForm.addEventListener('submit', async event => {
+  event.preventDefault();
+  const button = driverLogSubmit;
+  if (button.disabled) return;
+  const owner = sessionProfile?.id;
+  button.disabled = true;
+  driverLogSaveStatus.textContent = 'Ukládám záznam…';
+  try {
+    const endpoint = driverLogEditing ? 'driver-log?' + new URLSearchParams({id: driverLogEditing}) : 'driver-log';
+    await api(endpoint, {method: driverLogEditing ? 'PATCH' : 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify(Object.fromEntries(new FormData(driverLogForm)))});
+    if (sessionProfile?.id !== owner) return;
+    resetDriverLogForm();
+    driverLogSaveStatus.textContent = 'Záznam uložen.';
+    await loadDriverLog();
+  } catch (error) {
+    if (sessionProfile?.id === owner) driverLogSaveStatus.textContent = error.message;
+  } finally {
+    button.disabled = false;
+  }
+});
+
+driverLogCancel.addEventListener('click', () => {
+  if (driverLogSubmit.disabled) return;
+  resetDriverLogForm();
+  driverLogSaveStatus.textContent = '';
+});
+driverLogMore.addEventListener('click', () => loadDriverLog(driverLogOffset));
+document.addEventListener('idriver:view', event => {
+  if (event.detail !== 'ridici') return;
+  if (!driverLogForm.elements.date.value) resetDriverLogForm();
+  loadDriverLog();
+});
+document.addEventListener('idriver:logout', () => {
+  driverLogRequest++;
+  resetDriverLogForm();
+  driverLogEntries.replaceChildren();
+  driverLogMore.hidden = true;
+  driverLogStatus.textContent = '';
+  driverLogSaveStatus.textContent = '';
+});

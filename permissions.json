@@ -46,6 +46,7 @@
   {"key":"rail.move", "group":"Kolejové tratě", "label":"Změnit umístění značky", "defaults":["employee"]},
   {"key":"rail.center", "group":"Kolejové tratě", "label":"Použít střed mapy při zakreslení", "defaults":["employee"]},
   {"key":"rail.cancel", "group":"Kolejové tratě", "label":"Zrušit rozpracované zakreslení", "access":"all"},
+  {"key":"drivers.log", "group":"Řidiči", "label":"Otevřít a používat Práskač", "access":"all"},
   {"key":"accounts.view", "group":"Správa účtů", "label":"Otevřít seznam uživatelských účtů", "access":"admin"},
   {"key":"accounts.create", "group":"Správa účtů", "label":"Založit a uložit nový účet", "access":"admin"},
   {"key":"accounts.edit", "group":"Správa účtů", "label":"Upravit a uložit účet", "access":"admin"},
@@ -56,13 +57,5 @@
   {"key":"accounts.cancel", "group":"Správa účtů", "label":"Zrušit úpravu účtu", "access":"admin"},
   {"key":"permissions.view", "group":"Správa účtů", "label":"Otevřít nastavení Oprávnění", "access":"admin"},
   {"key":"permissions.save", "group":"Správa účtů", "label":"Uložit oprávnění rolí", "access":"admin"},
-  {"key":"permissions.assign", "group":"Správa účtů", "label":"Přiřadit roli konkrétnímu účtu", "access":"admin"},
-  {"key":"builder.view","group":"Tvorba směny","label":"Otevřít Tvorbu směny","defaults":["employee"]},
-  {"key":"builder.create","group":"Tvorba směny","label":"Sestavovat a ukládat směny","defaults":["employee"]},
-  {"key":"builder.saved","group":"Tvorba směny","label":"Zobrazovat uložené směny","defaults":["employee"]},
-  {"key":"builder.map","group":"Tvorba směny","label":"Zobrazovat mapu směny","defaults":["employee"]},
-  {"key":"builder.edit","group":"Tvorba směny","label":"Upravovat koncepty směn","defaults":["employee"]},
-  {"key":"builder.delete","group":"Tvorba směny","label":"Mazat koncepty směn","defaults":["employee"]},
-  {"key":"progress.view","group":"Průběh směny","label":"Zobrazovat průběh směny a polohu vozu","defaults":["employee"]},
-  {"key":"progress.record","group":"Průběh směny","label":"Zaznamenávat nástup, konec výkonu a BP","defaults":["employee"]}
+  {"key":"permissions.assign", "group":"Správa účtů", "label":"Přiřadit roli konkrétnímu účtu", "access":"admin"}
 ]
